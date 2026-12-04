@@ -34,6 +34,14 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, on
         <Link to="/topics/$topicId" params={{ topicId: topic.id }} className="min-w-0">
           <p className="truncate text-[13.5px] font-medium text-[#1E2A24] hover:underline">{topic.title}</p>
           {topic.summary && <p className="mt-0.5 line-clamp-1 text-[11px] text-[#8A867C]">{topic.summary}</p>}
+          {topic.source_file_name && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[#A9A296]">
+              <span>from {topic.source_file_name}</span>
+              {topic.source_removed && (
+                <span className="rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[9px] font-medium text-amber-700">source removed</span>
+              )}
+            </p>
+          )}
         </Link>
         <div className="flex items-center gap-2">
           {freq > 0 ? (

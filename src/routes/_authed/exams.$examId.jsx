@@ -185,7 +185,7 @@ function ExamPage() {
       </div>
 
       <div className="mt-7">
-        <MaterialsPanel examId={examId} onChanged={load} />
+        <MaterialsPanel examId={examId} onChanged={load} subtopicCount={leaves.length} />
       </div>
 
       <section className="mt-7">

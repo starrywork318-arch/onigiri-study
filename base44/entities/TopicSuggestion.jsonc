@@ -1,0 +1,95 @@
+{
+  "name": "TopicSuggestion",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this suggestion belongs to"
+    },
+    "material_id": {
+      "type": "string",
+      "description": "Source material this suggestion came from"
+    },
+    "topic_title": {
+      "type": "string",
+      "description": "Suggested topic title"
+    },
+    "suggested_heading": {
+      "type": "string",
+      "description": "Existing or new grand heading name to place the topic under"
+    },
+    "heading_id": {
+      "type": "string",
+      "description": "Id of an existing heading if the suggested heading matched one"
+    },
+    "reason": {
+      "type": "string",
+      "description": "One-line reason this topic is new and worth adding"
+    },
+    "source_section": {
+      "type": "string",
+      "description": "File and section the suggestion came from"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "added",
+        "rejected"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "pending",
+      "description": "Pending until the user adds or rejects; rejected ones are remembered so they are never re-suggested"
+    }
+  },
+  "required": [
+    "exam_id",
+    "material_id",
+    "topic_title"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

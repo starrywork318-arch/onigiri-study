@@ -53,6 +53,19 @@
       ],
       "default": "manual"
     },
+    "source_material_id": {
+      "type": "string",
+      "description": "Id of the Material this topic was extracted from"
+    },
+    "source_file_name": {
+      "type": "string",
+      "description": "Name of the file this topic came from, kept even if the file is later removed"
+    },
+    "source_removed": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when the source file was deleted but the topic was kept"
+    },
     "familiarity": {
       "type": "string",
       "enum": [

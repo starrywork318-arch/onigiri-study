@@ -20,6 +20,27 @@
       ],
       "description": "Whether this file is notes, a past paper, or not yet sorted"
     },
+    "is_source": {
+      "type": "boolean",
+      "default": false,
+      "description": "True if this file sits in the Topic extraction sources section and is allowed to define or suggest topics"
+    },
+    "source_tier": {
+      "type": "string",
+      "enum": [
+        "baseline",
+        "additional"
+      ],
+      "enumColors": [
+        "green",
+        "blue"
+      ],
+      "description": "Baseline files define topics; additional files only suggest new ones"
+    },
+    "topic_count": {
+      "type": "number",
+      "description": "How many topics were extracted from this source file"
+    },
     "file_uri": {
       "type": "string",
       "description": "Private storage uri of the uploaded file"

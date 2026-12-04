@@ -32,6 +32,17 @@ export default function MaterialRow({ material, busy, dupHashes, onView, onRepar
               Possible duplicate
             </span>
           )}
+          {material.is_source && (
+            <span
+              className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-medium ${
+                material.source_tier === "baseline"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border-sky-200 bg-sky-50 text-sky-700"
+              }`}
+            >
+              {material.source_tier === "baseline" ? "Baseline" : "Additional"}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-[10.5px] text-[#8A867C]">
           {material.file_type || "file"} · {formatBytes(material.size)} · {uploaded}

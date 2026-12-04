@@ -3,7 +3,16 @@ import { FileText, FolderOpen, ScrollText } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { compressImage } from "@/lib/compress";
-import { analyseMaterials, deletePastPaper } from "@/lib/study-fns";
+import {
+  addExtractionSource,
+  analysePastPaper,
+  reviewSuggestion,
+  reviewAllSuggestions,
+  createTopicFromUnmatched,
+  markBaseline,
+  removeSourceFile,
+  deletePastPaper,
+} from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -18,6 +27,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import MaterialSection from "@/components/MaterialSection";
+import ExtractionSourcesSection from "@/components/ExtractionSourcesSection";
+import InstructionsPanel from "@/components/InstructionsPanel";
+import SuggestionReview from "@/components/SuggestionReview";
+import UnmatchedQuestions from "@/components/UnmatchedQuestions";
+import BaselinePrompt from "@/components/BaselinePrompt";
 import { toast } from "sonner";
 
 async function sha256(file) {
@@ -26,24 +40,37 @@ async function sha256(file) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export default function MaterialsPanel({ examId, onChanged }) {
+export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 }) {
   const [open, setOpen] = useState(false);
   const [materials, setMaterials] = useState([]);
+  const [suggestions, setSuggestions] = useState([]);
+  const [unmatched, setUnmatched] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [uploading, setUploading] = useState(null); // "notes" | "past_paper"
+  const [uploading, setUploading] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
   const [paperDelete, setPaperDelete] = useState(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [baselineOpen, setBaselineOpen] = useState(false);
 
   const reload = useCallback(async () => {
     if (!examId) return;
     setLoading(true);
     try {
-      const list = asList(await base44.entities.Material.filter({ exam_id: examId }));
-      list.sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")));
-      setMaterials(list);
+      const [list, sugg, unq] = await Promise.all([
+        base44.entities.Material.filter({ exam_id: examId }),
+        base44.entities.TopicSuggestion.filter({ exam_id: examId }),
+        base44.entities.UnmatchedQuestion.filter({ exam_id: examId }),
+      ]);
+      const mList = asList(list);
+      mList.sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")));
+      setMaterials(mList);
+      setSuggestions(asList(sugg));
+      setUnmatched(asList(unq));
     } catch {
       setMaterials([]);
+      setSuggestions([]);
+      setUnmatched([]);
     } finally {
       setLoading(false);
     }
@@ -53,11 +80,14 @@ export default function MaterialsPanel({ examId, onChanged }) {
     reload();
   }, [reload]);
 
-  const notes = materials.filter((m) => m.kind === "notes");
+  const sources = materials.filter((m) => m.is_source);
+  const baselineFiles = sources.filter((m) => m.source_tier === "baseline");
+  const otherNotes = materials.filter((m) => m.kind === "notes" && !m.is_source);
   const papers = materials.filter((m) => m.kind === "past_paper");
-  const failed = materials.filter((m) => m.parse_status === "failed");
-  const pending = materials.filter((m) => m.parse_status === "pending");
   const unsorted = materials.filter((m) => m.kind === "unsorted");
+  const pendingSuggestions = suggestions.filter((s) => s.status === "pending");
+  const pendingUnmatched = unmatched.filter((u) => u.status === "pending");
+  const candidateBaseline = baselineFiles.length === 0 ? otherNotes : [];
 
   const hashCounts = {};
   materials.forEach((m) => {
@@ -65,70 +95,90 @@ export default function MaterialsPanel({ examId, onChanged }) {
   });
   const dupHashes = new Set(Object.entries(hashCounts).filter(([, c]) => c > 1).map(([h]) => h));
 
-  const summary = [];
-  if (notes.length === 0) summary.push("0 notes uploaded");
-  if (papers.length === 0) summary.push("0 past papers uploaded");
-  if (failed.length) summary.push(`${failed.length} file${failed.length === 1 ? "" : "s"} failed to parse`);
-  if (pending.length) summary.push(`${pending.length} file${pending.length === 1 ? "" : "s"} still parsing`);
-  if (unsorted.length) summary.push(`${unsorted.length} file${unsorted.length === 1 ? "" : "s"} unsorted`);
+  const statusLine = `Baseline: ${baselineFiles.length} file${baselineFiles.length === 1 ? "" : "s"}, ${subtopicCount} topic${subtopicCount === 1 ? "" : "s"}. Pending suggestions: ${pendingSuggestions.length}.`;
 
-  const parseMaterial = async (material) => {
+  const dedupeAndStore = async (file, kind, extra) => {
+    const prepared = await compressImage(file);
+    const hash = await sha256(prepared);
+    const dup = asList(await base44.entities.Material.filter({ exam_id: examId, content_hash: hash }));
+    if (dup.length) return { skipped: file.name };
+    const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file: prepared });
+    const material = await base44.entities.Material.create({
+      exam_id: examId,
+      kind,
+      file_uri,
+      file_name: file.name,
+      file_type: prepared.type || file.type || "",
+      size: prepared.size,
+      content_hash: hash,
+      parse_status: "pending",
+      ...extra,
+    });
+    return { material };
+  };
+
+  const runSourceParse = async (material, tier) => {
+    setBusyId(material.id);
     try {
-      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind, materialId: material.id } });
-      await base44.entities.Material.update(material.id, {
-        parse_status: "parsed",
-        parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
-      });
-    } catch {
-      await base44.entities.Material.update(material.id, {
-        parse_status: "failed",
-        parse_note: "Could not read this file.",
-      });
-    } finally {
-      reload();
+      const result = await addExtractionSource({ data: { materialId: material.id, examId, tier } });
+      await reload();
       onChanged?.();
+      if (tier === "baseline")
+        toast.success(`${result.added} topic${result.added === 1 ? "" : "s"} extracted from ${material.file_name}`);
+      else if (result.suggested > 0)
+        toast(`${result.suggested} possible new topic${result.suggested === 1 ? "" : "s"} found in ${material.file_name}`, {
+          duration: 10000,
+          action: { label: "Review", onClick: () => setReviewOpen(true) },
+        });
+      else toast(`No new topics found in ${material.file_name}`);
+    } catch {
+      await base44.entities.Material.update(material.id, { parse_status: "failed", parse_note: "Could not read this file." }).catch(() => {});
+      await reload();
+      toast.error(`Could not parse ${material.file_name}.`);
+    } finally {
+      setBusyId(null);
     }
   };
 
-  const uploadFiles = async (kind, fileList) => {
+  const runPaperParse = async (material) => {
+    setBusyId(material.id);
+    try {
+      const result = await analysePastPaper({ data: { materialId: material.id, examId } });
+      await reload();
+      onChanged?.();
+      toast.success(`Past paper parsed: ${result.matched} matched, ${result.unmatched} unmatched.`);
+    } catch {
+      await base44.entities.Material.update(material.id, { parse_status: "failed", parse_note: "Could not read this file." }).catch(() => {});
+      await reload();
+      toast.error(`Could not parse ${material.file_name}.`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const uploadSources = async (fileList) => {
     const files = Array.from(fileList || []);
     if (!files.length) return;
-    setUploading(kind);
+    setUploading("source");
+    const tier = baselineFiles.length === 0 ? "baseline" : "additional";
     const skipped = [];
     let stored = 0;
-    const seen = new Set();
     try {
       for (const file of files) {
-        const prepared = await compressImage(file);
-        const hash = await sha256(prepared);
-        const dup = asList(await base44.entities.Material.filter({ exam_id: examId, content_hash: hash }));
-        if (dup.length || seen.has(hash)) {
-          skipped.push(file.name);
+        const res = await dedupeAndStore(file, "notes", { is_source: true, source_tier: tier });
+        if (res.skipped) {
+          skipped.push(res.skipped);
           continue;
         }
-        const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file: prepared });
-        const material = await base44.entities.Material.create({
-          exam_id: examId,
-          kind,
-          file_uri,
-          file_name: file.name,
-          file_type: prepared.type || file.type || "",
-          size: prepared.size,
-          content_hash: hash,
-          parse_status: "pending",
-        });
         stored += 1;
-        seen.add(hash);
-        reload();
-        parseMaterial(material); // parse in the background; don't block the upload loop
+        await reload();
+        await runSourceParse(res.material, tier);
       }
       if (stored || skipped.length) {
         const parts = [];
         if (stored) parts.push(`${stored} file${stored === 1 ? "" : "s"} added`);
         if (skipped.length) parts.push(`${skipped.length} duplicate${skipped.length === 1 ? "" : "s"} skipped`);
-        toast.success(parts.join(" · "), {
-          description: skipped.length ? `${skipped.join(", ")} (already uploaded)` : undefined,
-        });
+        toast.success(parts.join(" · "), { description: skipped.length ? `${skipped.join(", ")} (already uploaded)` : undefined });
       }
     } catch {
       toast.error("Upload did not complete. Try again.");
@@ -137,23 +187,77 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
-  const reparse = async (material) => {
-    setBusyId(material.id);
-    await base44.entities.Material.update(material.id, { parse_status: "pending", parse_note: "" });
-    reload();
+  const uploadNotes = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setUploading("notes");
+    const skipped = [];
+    let stored = 0;
     try {
-      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind, materialId: material.id } });
-      await base44.entities.Material.update(material.id, {
-        parse_status: "parsed",
-        parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
-      });
-      reload();
-      onChanged?.();
-      toast.success("Re-parsed.");
+      for (const file of files) {
+        const res = await dedupeAndStore(file, "notes", {});
+        if (res.skipped) {
+          skipped.push(res.skipped);
+          continue;
+        }
+        await base44.entities.Material.update(res.material.id, { parse_status: "parsed", parse_note: "Stored — not a topic source" });
+        stored += 1;
+      }
+      await reload();
+      if (stored) toast.success(`${stored} note${stored === 1 ? "" : "s"} stored.`);
+      if (skipped.length)
+        toast(`${skipped.length} duplicate${skipped.length === 1 ? "" : "s"} skipped`, { description: `${skipped.join(", ")} (already uploaded)` });
     } catch {
-      await base44.entities.Material.update(material.id, { parse_status: "failed", parse_note: "Could not read this file." });
-      reload();
-      toast.error("Could not parse that file.");
+      toast.error("Upload did not complete. Try again.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const uploadPapers = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setUploading("past_paper");
+    const skipped = [];
+    let stored = 0;
+    try {
+      for (const file of files) {
+        const res = await dedupeAndStore(file, "past_paper", {});
+        if (res.skipped) {
+          skipped.push(res.skipped);
+          continue;
+        }
+        stored += 1;
+        await reload();
+        await runPaperParse(res.material);
+      }
+      if (skipped.length)
+        toast(`${skipped.length} duplicate${skipped.length === 1 ? "" : "s"} skipped`, { description: `${skipped.join(", ")} (already uploaded)` });
+    } catch {
+      toast.error("Upload did not complete. Try again.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const handleUpload = (kind, fileList) => {
+    if (kind === "notes") uploadNotes(fileList);
+    else if (kind === "past_paper") uploadPapers(fileList);
+  };
+
+  const reparse = async (material) => {
+    if (material.is_source) {
+      await runSourceParse(material, material.source_tier || "baseline");
+      return;
+    }
+    if (material.kind === "past_paper") {
+      await runPaperParse(material);
+      return;
+    }
+    setBusyId(material.id);
+    try {
+      await base44.entities.Material.update(material.id, { parse_status: "parsed", parse_note: "Stored — not a topic source" });
+      await reload();
     } finally {
       setBusyId(null);
     }
@@ -168,11 +272,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
-  const remove = async (material) => {
-    if (material.kind !== "past_paper") {
-      setConfirmTarget(material);
-      return;
-    }
+  const preparePaperDelete = async (material) => {
     setBusyId(material.id);
     try {
       const counts = asList(await base44.entities.TopicPaperCount.filter({ material_id: material.id }));
@@ -198,6 +298,14 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
+  const remove = (material) => {
+    if (material.kind === "past_paper" && !material.is_source) {
+      preparePaperDelete(material);
+      return;
+    }
+    setConfirmTarget(material);
+  };
+
   const doDeletePaper = async (material) => {
     setPaperDelete(null);
     setBusyId(material.id);
@@ -220,8 +328,13 @@ export default function MaterialsPanel({ examId, onChanged }) {
     setBusyId(material.id);
     setMaterials((prev) => prev.filter((m) => m.id !== material.id));
     try {
-      await base44.entities.Material.delete(material.id);
-      toast.success("File removed.");
+      if (material.is_source) {
+        await removeSourceFile({ data: { materialId: material.id } });
+        toast.success("Source removed. Its topics are kept and marked “source removed”.");
+      } else {
+        await base44.entities.Material.delete(material.id);
+        toast.success("File removed.");
+      }
       onChanged?.();
       reload();
     } catch {
@@ -246,6 +359,57 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
+  const onReviewAction = async (suggestionId, action, edits = {}) => {
+    try {
+      await reviewSuggestion({ data: { suggestionId, action, ...edits } });
+      await reload();
+      onChanged?.();
+    } catch {
+      toast.error("Could not update that suggestion.");
+    }
+  };
+
+  const onReviewAll = async (action) => {
+    try {
+      await reviewAllSuggestions({ data: { examId, action } });
+      await reload();
+      onChanged?.();
+      toast.success(action === "add" ? "All suggestions added." : "All suggestions rejected.");
+    } catch {
+      toast.error("Could not update suggestions.");
+    }
+  };
+
+  const onCreateFromUnmatched = async (unmatchedId, headingTitle) => {
+    try {
+      await createTopicFromUnmatched({ data: { unmatchedId, headingTitle: headingTitle || undefined } });
+      await reload();
+      onChanged?.();
+      toast.success("Topic created from question.");
+    } catch {
+      toast.error("Could not create that topic.");
+    }
+  };
+
+  const onMarkBaseline = async (materialIds) => {
+    try {
+      await markBaseline({ data: { materialIds } });
+      setBaselineOpen(false);
+      await reload();
+      onChanged?.();
+      toast.success(`${materialIds.length} file${materialIds.length === 1 ? "" : "s"} marked as baseline.`);
+    } catch {
+      toast.error("Could not mark baseline.");
+    }
+  };
+
+  const failedCount = materials.filter((m) => m.parse_status === "failed").length;
+  const summary = [];
+  if (sources.length === 0) summary.push("0 extraction sources");
+  if (otherNotes.length === 0) summary.push("0 notes uploaded");
+  if (papers.length === 0) summary.push("0 past papers uploaded");
+  if (failedCount) summary.push(`${failedCount} file${failedCount === 1 ? "" : "s"} failed to parse`);
+
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -258,6 +422,9 @@ export default function MaterialsPanel({ examId, onChanged }) {
           {materials.length > 0 && (
             <span className="ml-1 rounded-full bg-[#FBF7F0]/20 px-1.5 py-0.5 font-mono text-[10px]">{materials.length}</span>
           )}
+          {pendingSuggestions.length > 0 && (
+            <span className="ml-1 rounded-full bg-[#E2705A] px-1.5 py-0.5 font-mono text-[10px] text-white">{pendingSuggestions.length} new</span>
+          )}
         </button>
       </SheetTrigger>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
@@ -266,77 +433,129 @@ export default function MaterialsPanel({ examId, onChanged }) {
         </SheetHeader>
 
         <div className="px-5 pb-8">
-          {loading && <p className="text-[12px] text-[#8A867C]">Loading files…</p>}
+          {loading && <p className="text-[12px] text-[#8A867C]">Loading…</p>}
 
-          {!loading && summary.length > 0 && (
-            <div className="mb-4 rounded-2xl border border-[#EFE7D9] bg-[#FFFDF9] px-4 py-3">
-              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Summary</p>
-              <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#6B6A60]">
-                {summary.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </div>
+          {!loading && (
+            <>
+              {summary.length > 0 && (
+                <div className="mb-4 rounded-2xl border border-[#EFE7D9] bg-[#FFFDF9] px-4 py-3">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Summary</p>
+                  <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#6B6A60]">
+                    {summary.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="space-y-4">
+                <InstructionsPanel examId={examId} statusLine={statusLine} />
+
+                {candidateBaseline.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBaselineOpen(true)}
+                    className="w-full rounded-2xl border border-[#E2705A]/40 bg-[#FDF1ED] px-4 py-3 text-left transition-colors hover:bg-[#FBE7E0]"
+                  >
+                    <span className="text-[12px] font-medium text-[#9a4a36]">
+                      You have {candidateBaseline.length} existing note file{candidateBaseline.length === 1 ? "" : "s"}.
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-[#b06a55]">
+                      Choose which to mark as your baseline so future uploads only suggest new topics.
+                    </span>
+                  </button>
+                )}
+
+                <ExtractionSourcesSection
+                  sourceFiles={sources}
+                  baselineCount={baselineFiles.length}
+                  pendingSuggestions={pendingSuggestions}
+                  uploading={uploading === "source"}
+                  busyId={busyId}
+                  dupHashes={dupHashes}
+                  onUpload={uploadSources}
+                  onView={view}
+                  onReparse={reparse}
+                  onRemove={remove}
+                  onOpenReview={() => setReviewOpen(true)}
+                />
+
+                <MaterialSection
+                  kind="notes"
+                  title="Notes (reference only)"
+                  icon={FileText}
+                  files={otherNotes}
+                  uploading={uploading === "notes"}
+                  busyId={busyId}
+                  dupHashes={dupHashes}
+                  onUpload={handleUpload}
+                  onView={view}
+                  onReparse={reparse}
+                  onRemove={remove}
+                  onSetType={setType}
+                />
+
+                <MaterialSection
+                  kind="past_paper"
+                  title="Past papers"
+                  icon={ScrollText}
+                  files={papers}
+                  uploading={uploading === "past_paper"}
+                  busyId={busyId}
+                  dupHashes={dupHashes}
+                  onUpload={handleUpload}
+                  onView={view}
+                  onReparse={reparse}
+                  onRemove={remove}
+                  onSetType={setType}
+                />
+
+                {pendingUnmatched.length > 0 && <UnmatchedQuestions questions={pendingUnmatched} onCreate={onCreateFromUnmatched} />}
+
+                {unsorted.length > 0 && (
+                  <MaterialSection
+                    kind="unsorted"
+                    title="Unsorted"
+                    icon={FileText}
+                    files={unsorted}
+                    busyId={busyId}
+                    showUpload={false}
+                    dupHashes={dupHashes}
+                    onView={view}
+                    onReparse={reparse}
+                    onRemove={remove}
+                    onSetType={setType}
+                  />
+                )}
+              </div>
+
+              <p className="mt-6 text-[11px] leading-relaxed text-[#A9A296]">
+                Topic extraction sources define and suggest topics. Notes (reference only) and past papers never create
+                topics. Duplicates are detected by content hash. Files are stored privately.
+              </p>
+            </>
           )}
-
-          <div className="space-y-6">
-            <MaterialSection
-              kind="notes"
-              title="Notes"
-              icon={FileText}
-              files={notes}
-              uploading={uploading === "notes"}
-              busyId={busyId}
-              dupHashes={dupHashes}
-              onUpload={uploadFiles}
-              onView={view}
-              onReparse={reparse}
-              onRemove={remove}
-              onSetType={setType}
-            />
-            <MaterialSection
-              kind="past_paper"
-              title="Past papers"
-              icon={ScrollText}
-              files={papers}
-              uploading={uploading === "past_paper"}
-              busyId={busyId}
-              dupHashes={dupHashes}
-              onUpload={uploadFiles}
-              onView={view}
-              onReparse={reparse}
-              onRemove={remove}
-              onSetType={setType}
-            />
-            {unsorted.length > 0 && (
-              <MaterialSection
-                kind="unsorted"
-                title="Unsorted"
-                icon={FileText}
-                files={unsorted}
-                busyId={busyId}
-                showUpload={false}
-                dupHashes={dupHashes}
-                onView={view}
-                onReparse={reparse}
-                onRemove={remove}
-                onSetType={setType}
-              />
-            )}
-          </div>
-
-          <p className="mt-6 text-[11px] leading-relaxed text-[#A9A296]">
-            Files are stored privately. Duplicates are detected by content hash and skipped, never re-stored.
-          </p>
         </div>
       </SheetContent>
 
-      <AlertDialog open={Boolean(confirmTarget)} onOpenChange={(open) => { if (!open) setConfirmTarget(null); }}>
+      <SuggestionReview
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        suggestions={suggestions}
+        onReview={onReviewAction}
+        onReviewAll={onReviewAll}
+      />
+
+      <BaselinePrompt open={baselineOpen} onOpenChange={setBaselineOpen} files={candidateBaseline} onMark={onMarkBaseline} />
+
+      <AlertDialog open={Boolean(confirmTarget)} onOpenChange={(o) => { if (!o) setConfirmTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{confirmTarget?.file_name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the file from your materials. Any topics already extracted from it are kept.
+              {confirmTarget?.is_source
+                ? "This removes the file from your sources. Its topics are kept and marked “source removed”."
+                : "This removes the file from your materials."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -351,7 +570,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
         </AlertDialogContent>
       </AlertDialog>
 
-      <Dialog open={Boolean(paperDelete)} onOpenChange={(open) => { if (!open) setPaperDelete(null); }}>
+      <Dialog open={Boolean(paperDelete)} onOpenChange={(o) => { if (!o) setPaperDelete(null); }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Delete past paper “{paperDelete?.material.file_name}”?</DialogTitle>

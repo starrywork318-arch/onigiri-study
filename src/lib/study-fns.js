@@ -54,6 +54,49 @@ const GROUP_SCHEMA = {
   required: ["groups"],
 };
 
+const SUGGEST_SCHEMA = {
+  type: "object",
+  properties: {
+    candidates: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          heading: { type: "string" },
+          reason: { type: "string" },
+          section: { type: "string" },
+        },
+        required: ["title", "heading", "reason"],
+      },
+    },
+  },
+  required: ["candidates"],
+};
+
+const PAST_PAPER_SCHEMA = {
+  type: "object",
+  properties: {
+    matches: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { topic_id: { type: "string" }, count: { type: "number" } },
+        required: ["topic_id", "count"],
+      },
+    },
+    unmatched: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { question: { type: "string" } },
+        required: ["question"],
+      },
+    },
+  },
+  required: ["matches", "unmatched"],
+};
+
 function examLabel(exam) {
   return [exam?.course_code, exam?.name].filter(Boolean).join(" · ");
 }
@@ -89,125 +132,297 @@ async function recalcFrequencies(base44, examId) {
   if (updates.length) await base44.entities.Topic.bulkUpdate(updates);
 }
 
-export const analyseMaterials = createServerFn({ method: "POST" })
+const normTitle = (s) => String(s || "").trim().toLowerCase();
+
+async function findOrCreateHeading(base44, examId, title, cache) {
+  const key = normTitle(title);
+  if (!key) return null;
+  if (cache?.has(key)) return cache.get(key);
+  let heading = cache?.values && [...cache.values()].find((h) => normTitle(h.title) === key);
+  if (!heading) {
+    const existing = asList(await base44.entities.Topic.filter({ exam_id: examId, is_heading: true }));
+    heading = existing.find((h) => normTitle(h.title) === key);
+  }
+  if (!heading) {
+    heading = await base44.entities.Topic.create({
+      exam_id: examId,
+      title: String(title).trim().slice(0, 180),
+      is_heading: true,
+      familiarity: "never",
+      verification_method: "none",
+      frequency: 0,
+      source: "manual",
+    });
+  }
+  cache?.set(key, heading);
+  return heading;
+}
+
+// Migration: mark existing materials as baseline sources. Does not touch existing topics.
+export const markBaseline = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ materialIds: z.array(z.string().min(1)).min(1).max(50) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    for (const id of data.materialIds) {
+      await base44.entities.Material.update(id, { is_source: true, source_tier: "baseline" }).catch(() => {});
+    }
+    return { marked: data.materialIds.length };
+  });
+
+// Add a file to the extraction sources section. Baseline extracts topics
+// (labelled with the file); additional creates pending suggestions for new topics only.
+export const addExtractionSource = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ materialId: z.string().min(1), examId: z.string().min(1), tier: z.enum(["baseline", "additional"]) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const exam = await base44.entities.Exam.get(data.examId);
+    const material = await base44.entities.Material.get(data.materialId);
+    await base44.entities.Material.update(data.materialId, { is_source: true, source_tier: data.tier, parse_status: "pending" });
+
+    const existing = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
+    const headings = existing.filter((t) => t.is_heading);
+    const headingCache = new Map(headings.map((h) => [normTitle(h.title), h]));
+    const subByTitle = new Set(existing.filter((t) => !t.is_heading).map((s) => normTitle(s.title)));
+
+    if (data.tier === "baseline") {
+      const prompt = `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nSource file: ${material.file_name}.\nRead the attached notes and organise every distinct examinable point into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge overlapping material into a single subtopic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms from the notes.\n- Only include content actually present in the notes.`;
+      const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+        prompt,
+        file_urls: [material.file_uri],
+        response_json_schema: GROUP_SCHEMA,
+      });
+      const groups = Array.isArray(result?.groups) ? result.groups : [];
+      let added = 0;
+      const fresh = [];
+      for (const group of groups) {
+        const headingTitle = String(group?.heading || "").trim().slice(0, 180);
+        if (!headingTitle) continue;
+        const heading = await findOrCreateHeading(base44, data.examId, headingTitle, headingCache);
+        for (const item of group?.subtopics || []) {
+          const title = String(item?.title || "").trim();
+          if (!title || subByTitle.has(normTitle(title))) continue;
+          fresh.push({
+            exam_id: data.examId,
+            title: title.slice(0, 180),
+            summary: String(item.summary || "").slice(0, 1200),
+            key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
+            frequency: 0,
+            source: "notes",
+            familiarity: "never",
+            verification_method: "none",
+            parent_id: heading?.id || null,
+            source_material_id: data.materialId,
+            source_file_name: material.file_name,
+          });
+          subByTitle.add(normTitle(title));
+          added += 1;
+        }
+      }
+      if (fresh.length) await base44.entities.Topic.bulkCreate(fresh);
+      await base44.entities.Material.update(data.materialId, { topic_count: added, parse_status: "parsed", parse_note: `${added} topic${added === 1 ? "" : "s"} extracted` });
+      await base44.entities.Exam.update(data.examId, { notes_uri: material.file_uri }).catch(() => {});
+      return { tier: "baseline", added };
+    }
+
+    // additional: suggest only genuinely new topics
+    const existingTitles = existing.filter((t) => !t.is_heading).map((t) => t.title);
+    const rejected = asList(await base44.entities.TopicSuggestion.filter({ exam_id: data.examId, status: "rejected" })).map((r) => r.topic_title);
+    const pendingAll = asList(await base44.entities.TopicSuggestion.filter({ exam_id: data.examId, status: "pending" }));
+    const pendingSet = new Set(pendingAll.map((p) => normTitle(p.topic_title)));
+    const prompt = `You help a university student find topics in their notes that are NOT yet in their study plan.\nCourse: ${examLabel(exam)}.\nSource file: ${material.file_name}.\nThe student already has these topics (do NOT suggest anything covered by them, even if worded differently — compare by meaning, so "MI management" is covered by "Myocardial infarction treatment"):\n${existingTitles.map((t) => `- ${t}`).join("\n") || "(none yet)"}\nThe student already rejected these (never suggest them again):\n${rejected.map((t) => `- ${t}`).join("\n") || "(none)"}\nRead the attached file and list ONLY topics that are genuinely new and not covered above.\nFor each: "title" (short, max 9 words), "heading" (an existing grand heading name if it fits, otherwise a new heading name), "reason" (one line why it's new and worth adding), "section" (the file or section it came from).\nIf nothing is new, return an empty candidates array.`;
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      file_urls: [material.file_uri],
+      response_json_schema: SUGGEST_SCHEMA,
+    });
+    const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
+    const existingSet = new Set(existingTitles.map(normTitle));
+    const rejectedSet = new Set(rejected.map(normTitle));
+    let created = 0;
+    for (const c of candidates) {
+      const title = String(c?.title || "").trim();
+      if (!title) continue;
+      const n = normTitle(title);
+      if (existingSet.has(n) || rejectedSet.has(n) || pendingSet.has(n)) continue;
+      await base44.entities.TopicSuggestion.create({
+        exam_id: data.examId,
+        material_id: data.materialId,
+        topic_title: title.slice(0, 180),
+        suggested_heading: String(c.heading || "New topics").trim().slice(0, 180),
+        heading_id: headingCache.get(normTitle(String(c.heading || "")))?.id || null,
+        reason: String(c.reason || "").slice(0, 300),
+        source_section: `${material.file_name}${c.section ? ` · ${String(c.section).slice(0, 80)}` : ""}`,
+        status: "pending",
+      });
+      pendingSet.add(n);
+      created += 1;
+    }
+    await base44.entities.Material.update(data.materialId, {
+      parse_status: "parsed",
+      parse_note: created ? `${created} new topic${created === 1 ? "" : "s"} suggested` : "No new topics found",
+    });
+    return { tier: "additional", suggested: created };
+  });
+
+export const reviewSuggestion = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
     z.object({
-      examId: z.string().min(1),
-      fileUri: z.string().min(1).max(2000),
-      kind: z.enum(["notes", "past_paper"]),
-      materialId: z.string().min(1).optional(),
+      suggestionId: z.string().min(1),
+      action: z.enum(["add", "reject"]),
+      title: z.string().max(180).optional(),
+      headingId: z.string().optional(),
+      headingTitle: z.string().max(180).optional(),
     })
   )
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
+    const sug = await base44.entities.TopicSuggestion.get(data.suggestionId);
+    if (data.action === "reject") {
+      await base44.entities.TopicSuggestion.update(data.suggestionId, { status: "rejected" });
+      return { rejected: true };
+    }
+    let headingId = data.headingId;
+    if (!headingId) {
+      const name = data.headingTitle?.trim() || sug.suggested_heading || "New topics";
+      headingId = (await findOrCreateHeading(base44, sug.exam_id, name))?.id;
+    }
+    const material = await base44.entities.Material.get(sug.material_id).catch(() => null);
+    const topic = await base44.entities.Topic.create({
+      exam_id: sug.exam_id,
+      parent_id: headingId || null,
+      title: (data.title?.trim() || sug.topic_title).slice(0, 180),
+      familiarity: "never",
+      verification_method: "none",
+      frequency: 0,
+      source: "notes",
+      source_material_id: sug.material_id,
+      source_file_name: material?.file_name || sug.source_section,
+    });
+    await base44.entities.TopicSuggestion.update(data.suggestionId, { status: "added" });
+    return { added: true, topic };
+  });
+
+export const reviewAllSuggestions = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examId: z.string().min(1), materialId: z.string().min(1).optional(), action: z.enum(["add", "reject"]) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const query = { exam_id: data.examId, status: "pending" };
+    if (data.materialId) query.material_id = data.materialId;
+    const pending = asList(await base44.entities.TopicSuggestion.filter(query));
+    if (!pending.length) return { count: 0 };
+    if (data.action === "reject") {
+      await base44.entities.TopicSuggestion.updateMany(
+        { id: { $in: pending.map((p) => p.id) } },
+        { $set: { status: "rejected" } }
+      );
+      return { count: pending.length };
+    }
+    let count = 0;
+    for (const sug of pending) {
+      let headingId = sug.heading_id;
+      if (!headingId) headingId = (await findOrCreateHeading(base44, sug.exam_id, sug.suggested_heading || "New topics"))?.id;
+      const material = await base44.entities.Material.get(sug.material_id).catch(() => null);
+      await base44.entities.Topic.create({
+        exam_id: sug.exam_id,
+        parent_id: headingId || null,
+        title: sug.topic_title.slice(0, 180),
+        familiarity: "never",
+        verification_method: "none",
+        frequency: 0,
+        source: "notes",
+        source_material_id: sug.material_id,
+        source_file_name: material?.file_name || sug.source_section,
+      });
+      await base44.entities.TopicSuggestion.update(sug.id, { status: "added" });
+      count += 1;
+    }
+    return { count };
+  });
+
+// Past papers only update frequency counts for existing topics and list unmatched
+// questions. They never create topics.
+export const analysePastPaper = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ materialId: z.string().min(1), examId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
     const exam = await base44.entities.Exam.get(data.examId);
-
-    const prompt =
-      data.kind === "notes"
-        ? `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nRead the attached notes and organise every distinct examinable point into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge overlapping material into a single subtopic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms from the notes.\n- "appearances": 0 for every subtopic (notes are not a past paper).\n- Only include content actually present in the notes.`
-        : `You analyse past exam papers for a university student building a study plan.\nCourse: ${examLabel(exam)}.\nRead the attached past paper and organise every topic or question theme it tests into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge near-duplicate question themes into a single subtopic.\n- "summary": 1-2 sentences on what the paper asked about that subtopic.\n- "key_terms": up to 5 precise terms the paper used.\n- "appearances": the number of separate questions or sub-questions testing that subtopic (1 if it appears once).\n- Cover the whole paper.`;
-
+    const material = await base44.entities.Material.get(data.materialId);
+    const topics = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
+    const subtopics = topics.filter((t) => !t.is_heading);
+    const list = subtopics.map((s) => ({ id: s.id, title: s.title, summary: s.summary || "" }));
+    const prompt = `You analyse a past exam paper for a university student. The student already has study topics with ids. Do NOT create new topics. For each question theme in the paper, match it to an existing topic BY MEANING (return its id and how many questions test it). Any question that matches no existing topic goes in "unmatched".\nCourse: ${examLabel(exam)}.\nExisting topics:\n${list.map((s) => `- [${s.id}] ${s.title}${s.summary ? ` — ${s.summary}` : ""}`).join("\n") || "(none)"}`;
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt,
-      file_urls: [data.fileUri],
-      response_json_schema: GROUP_SCHEMA,
+      file_urls: [material.file_uri],
+      response_json_schema: PAST_PAPER_SCHEMA,
     });
-
-    const groups = Array.isArray(result?.groups) ? result.groups : [];
-    const existing = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
-    const headingByTitle = new Map(
-      existing.filter((t) => t.is_heading).map((h) => [String(h.title).trim().toLowerCase(), h])
-    );
-    const subByTitle = new Map(
-      existing.filter((t) => !t.is_heading).map((s) => [String(s.title).trim().toLowerCase(), s])
-    );
-
-    let added = 0;
-    let updated = 0;
-    const freshSubs = [];
-    const paperCounts = []; // { topic_id, count }
-    const pendingNew = [];  // { title, count }
-
-    for (const group of groups) {
-      const headingTitle = String(group?.heading || "").trim().slice(0, 180);
-      if (!headingTitle) continue;
-      let heading = headingByTitle.get(headingTitle.toLowerCase());
-      if (!heading) {
-        heading = await base44.entities.Topic.create({
-          exam_id: data.examId,
-          title: headingTitle,
-          is_heading: true,
-          familiarity: "never",
-          verification_method: "none",
-          frequency: 0,
-          source: "manual",
-        });
-        headingByTitle.set(headingTitle.toLowerCase(), heading);
-        added += 1;
-      }
-
-      for (const item of group?.subtopics || []) {
-        const title = String(item?.title || "").trim();
-        if (!title) continue;
-        const appearances = Math.max(0, Math.round(Number(item.appearances) || 0));
-        const key = title.toLowerCase();
-        const match = subByTitle.get(key);
-
-        if (match) {
-          const patch = {};
-          if (!match.summary && item.summary) patch.summary = String(item.summary).slice(0, 1200);
-          if (!match.parent_id) patch.parent_id = heading.id;
-          if (Object.keys(patch).length) await base44.entities.Topic.update(match.id, patch);
-          updated += 1;
-          if (data.kind === "past_paper" && data.materialId) paperCounts.push({ topic_id: match.id, count: appearances });
-          continue;
-        }
-
-        freshSubs.push({
-          exam_id: data.examId,
-          title: title.slice(0, 180),
-          summary: String(item.summary || "").slice(0, 1200),
-          key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
-          frequency: 0,
-          source: data.kind,
-          familiarity: "never",
-          verification_method: "none",
-          parent_id: heading.id,
-        });
-        if (data.kind === "past_paper" && data.materialId) pendingNew.push({ title: key, count: appearances });
-        added += 1;
+    await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
+    const validIds = new Set(subtopics.map((s) => s.id));
+    const counts = [];
+    for (const m of Array.isArray(result?.matches) ? result.matches : []) {
+      if (m.topic_id && validIds.has(m.topic_id)) {
+        counts.push({ exam_id: data.examId, topic_id: m.topic_id, material_id: data.materialId, count: Math.max(1, Math.round(Number(m.count) || 1)) });
       }
     }
-
-    const createdSubs = freshSubs.length ? asList(await base44.entities.Topic.bulkCreate(freshSubs)) : [];
-    if (pendingNew.length) {
-      const byFresh = new Map(createdSubs.map((s) => [String(s.title).trim().toLowerCase(), s]));
-      for (const p of pendingNew) {
-        const c = byFresh.get(p.title);
-        if (c) paperCounts.push({ topic_id: c.id, count: p.count });
-      }
+    if (counts.length) await base44.entities.TopicPaperCount.bulkCreate(counts);
+    await base44.entities.UnmatchedQuestion.deleteMany({ material_id: data.materialId });
+    const unmatched = [];
+    for (const u of Array.isArray(result?.unmatched) ? result.unmatched : []) {
+      const q = String(u?.question || "").trim();
+      if (q) unmatched.push({ exam_id: data.examId, material_id: data.materialId, question_text: q.slice(0, 500), status: "pending" });
     }
+    if (unmatched.length) await base44.entities.UnmatchedQuestion.bulkCreate(unmatched);
+    await recalcFrequencies(base44, data.examId);
+    await base44.entities.Exam.update(data.examId, { past_paper_uri: material.file_uri }).catch(() => {});
+    await base44.entities.Material.update(data.materialId, {
+      parse_status: "parsed",
+      parse_note: `${counts.length} matched, ${unmatched.length} unmatched`,
+    });
+    return { matched: counts.length, unmatched: unmatched.length };
+  });
 
-    if (data.kind === "past_paper" && data.materialId && paperCounts.length) {
-      await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
-      await base44.entities.TopicPaperCount.bulkCreate(
-        paperCounts.map((p) => ({
-          exam_id: data.examId,
-          topic_id: p.topic_id,
-          material_id: data.materialId,
-          count: p.count,
-        }))
-      );
-    }
-    if (data.kind === "past_paper") await recalcFrequencies(base44, data.examId);
+export const createTopicFromUnmatched = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ unmatchedId: z.string().min(1), headingId: z.string().optional(), headingTitle: z.string().max(180).optional() }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const u = await base44.entities.UnmatchedQuestion.get(data.unmatchedId);
+    let headingId = data.headingId;
+    if (!headingId) headingId = (await findOrCreateHeading(base44, u.exam_id, data.headingTitle?.trim() || "Unmatched"))?.id;
+    const material = await base44.entities.Material.get(u.material_id).catch(() => null);
+    const topic = await base44.entities.Topic.create({
+      exam_id: u.exam_id,
+      parent_id: headingId || null,
+      title: u.question_text.slice(0, 180),
+      familiarity: "never",
+      verification_method: "none",
+      frequency: 0,
+      source: "past_paper",
+      source_material_id: u.material_id,
+      source_file_name: material?.file_name || "",
+    });
+    await base44.entities.UnmatchedQuestion.update(data.unmatchedId, { status: "created", created_topic_id: topic.id });
+    return { topic };
+  });
 
-    await base44.entities.Exam.update(
-      data.examId,
-      data.kind === "notes" ? { notes_uri: data.fileUri } : { past_paper_uri: data.fileUri }
+// Removing a source file keeps its topics but marks them "source removed".
+export const removeSourceFile = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ materialId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    await base44.entities.Material.get(data.materialId).catch(() => {});
+    await base44.entities.Topic.updateMany(
+      { source_material_id: data.materialId },
+      { $set: { source_removed: true, source_material_id: "" } }
     );
-
-    return { added, updated };
+    await base44.entities.Material.delete(data.materialId);
+    return { ok: true };
   });
 
 export const generateRecallQuiz = createServerFn({ method: "POST" })
