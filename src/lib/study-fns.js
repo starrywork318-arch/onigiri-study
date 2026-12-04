@@ -237,9 +237,23 @@ export const addExtractionSource = createServerFn({ method: "POST" })
       file_urls: [material.file_uri],
       response_json_schema: SUGGEST_SCHEMA,
     });
-    const candidates = Array.isArray(result?.candidates) ? result.candidates : [];
+    let candidates = Array.isArray(result?.candidates) ? result.candidates : [];
     const existingSet = new Set(existingTitles.map(normTitle));
     const rejectedSet = new Set(rejected.map(normTitle));
+    // Second pass: drop candidates already covered by meaning, so "MI management"
+    // does not slip in when "Myocardial infarction treatment" already exists.
+    if (candidates.length && existingTitles.length) {
+      const dedup = await base44.asServiceRole.integrations.Core.InvokeLLM({
+        prompt: `A student already has these topics:\n${existingTitles.map((t) => `- ${t}`).join("\n")}\n\nHere are candidate new topics:\n${candidates.map((c, i) => `${i + 1}. ${c.title}`).join("\n")}\n\nReturn the NUMBERS of candidates that are already covered by an existing topic by meaning (so "MI management" is covered by "Myocardial infarction treatment"). Return { "covered": [numbers] }. An empty array if none are covered.`,
+        response_json_schema: {
+          type: "object",
+          properties: { covered: { type: "array", items: { type: "number" } } },
+          required: ["covered"],
+        },
+      });
+      const covered = new Set(Array.isArray(dedup?.covered) ? dedup.covered : []);
+      candidates = candidates.filter((_, i) => !covered.has(i + 1));
+    }
     let created = 0;
     for (const c of candidates) {
       const title = String(c?.title || "").trim();
