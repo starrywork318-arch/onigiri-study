@@ -47,10 +47,17 @@ export function useTodayPlan() {
         if (!alive) return;
         setItems(initial);
         setLoading(false);
-        // generate/sync the persisted plan in the background, then refresh
+        // generate the plan only for exams without items; only sync missed
+        // days for exams that actually have overdue pending items. Keeps a
+        // repeat mount light once a plan exists.
         (async () => {
-          await Promise.all(ex.map((e) => ensurePlan({ data: { examId: e.id } }).catch(() => null)));
-          await Promise.all(ex.map((e) => syncMissed({ data: { examId: e.id } }).catch(() => null)));
+          const haveItems = new Set(initial.map((it) => it.exam_id));
+          const needPlan = ex.filter((e) => !haveItems.has(e.id));
+          const needSync = ex.filter((e) =>
+            initial.some((it) => it.exam_id === e.id && it.status === "pending" && String(it.date).slice(0, 10) < today)
+          );
+          await Promise.all(needPlan.map((e) => ensurePlan({ data: { examId: e.id } }).catch(() => null)));
+          await Promise.all(needSync.map((e) => syncMissed({ data: { examId: e.id } }).catch(() => null)));
           if (!alive) return;
           await reloadItems();
         })();
