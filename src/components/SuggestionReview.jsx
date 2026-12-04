@@ -56,6 +56,8 @@ export default function SuggestionReview({ open, onOpenChange, suggestions = [],
                 const conf = sug.confidence != null ? Math.round(Number(sug.confidence) * 100) : null;
                 const pages = Array.isArray(sug.page_numbers) && sug.page_numbers.length ? sug.page_numbers.join(", ") : null;
                 const audit = sug.source_stage === "audit";
+                const paper = sug.source_stage === "past_paper";
+                const qcount = Number(sug.question_count) || 0;
                 return (
                   <li key={sug.id} className="rounded-xl border border-[#EFE7D9] bg-white p-3">
                     {editing === sug.id ? (
@@ -92,6 +94,11 @@ export default function SuggestionReview({ open, onOpenChange, suggestions = [],
                             {audit && (
                               <span className="rounded-full bg-[#ECE6F2] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[#6B4A8E]">
                                 audit
+                              </span>
+                            )}
+                            {paper && (
+                              <span className="rounded-full bg-[#F5E8F2] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wide text-[#8E4A78]">
+                                {qcount || ""} past-paper{qcount === 1 ? "" : "s"}
                               </span>
                             )}
                             {conf != null && (

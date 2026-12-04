@@ -14,6 +14,7 @@ import {
   removeSourceFile,
   deletePastPaper,
   importDriveFiles,
+  clusterUnmatched,
 } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -70,6 +71,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [reviewOpen, setReviewOpen] = useState(false);
   const [baselineOpen, setBaselineOpen] = useState(false);
   const [drivePicker, setDrivePicker] = useState(null);
+  const [clustering, setClustering] = useState(false);
 
   const reload = invalidate;
 
@@ -454,6 +456,29 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     }
   };
 
+  const onClusterUnmatched = async () => {
+    try {
+      setClustering(true);
+      const res = await clusterUnmatched({ data: { examId } });
+      await reload();
+      onChanged?.();
+      if (res.suggested > 0) {
+        toast.success(
+          `${res.suggested} topic${res.suggested === 1 ? "" : "s"} proposed from ${res.questionsGrouped} past-paper question${res.questionsGrouped === 1 ? "" : "s"}`,
+          { action: { label: "Review", onClick: () => setReviewOpen(true) } }
+        );
+      } else {
+        toast(`No new topic clusters found from ${pendingUnmatched.length} question${pendingUnmatched.length === 1 ? "" : "s"}`, {
+          description: "Grouping needs 3+ questions sharing a theme that isn't already in your plan.",
+        });
+      }
+    } catch {
+      toast.error("Could not cluster those questions.");
+    } finally {
+      setClustering(false);
+    }
+  };
+
   const onMarkBaseline = async (materialIds) => {
     try {
       await markBaseline({ data: { materialIds } });
@@ -583,7 +608,14 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   onSetType={setType}
                 />
 
-                {pendingUnmatched.length > 0 && <UnmatchedQuestions questions={pendingUnmatched} onCreate={onCreateFromUnmatched} />}
+                {pendingUnmatched.length > 0 && (
+                  <UnmatchedQuestions
+                    questions={pendingUnmatched}
+                    onCreate={onCreateFromUnmatched}
+                    onCluster={onClusterUnmatched}
+                    clustering={clustering}
+                  />
+                )}
 
                 {unsorted.length > 0 && (
                   <MaterialSection
