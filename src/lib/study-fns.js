@@ -410,19 +410,35 @@ export const createTopicFromUnmatched = createServerFn({ method: "POST" })
     return { topic };
   });
 
-// Removing a source file keeps its topics but marks them "source removed".
+// Removing a source file either keeps its topics (marked "source removed") or,
+// when the user chooses to delete them, removes the topics extracted from that
+// file along with their scheduled sessions and paper-count rows so no orphans
+// remain. Headings are never affected (they are not tagged with a source file).
 export const removeSourceFile = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ materialId: z.string().min(1) }))
+  .validator(z.object({ materialId: z.string().min(1), keepTopics: z.boolean().optional() }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    await base44.entities.Material.get(data.materialId).catch(() => {});
-    await base44.entities.Topic.updateMany(
-      { source_material_id: data.materialId },
-      { $set: { source_removed: true, source_material_id: "" } }
-    );
+    const material = await base44.entities.Material.get(data.materialId).catch(() => null);
+    let deletedTopics = 0;
+    if (data.keepTopics === false) {
+      const topics = asList(await base44.entities.Topic.filter({ source_material_id: data.materialId }));
+      const topicIds = topics.map((t) => t.id);
+      if (topicIds.length) {
+        await base44.entities.ScheduledItem.deleteMany({ topic_id: { $in: topicIds } });
+        await base44.entities.TopicPaperCount.deleteMany({ topic_id: { $in: topicIds } });
+        await base44.entities.Topic.deleteMany({ id: { $in: topicIds } });
+        deletedTopics = topicIds.length;
+      }
+    } else {
+      await base44.entities.Topic.updateMany(
+        { source_material_id: data.materialId },
+        { $set: { source_removed: true, source_material_id: "" } }
+      );
+    }
     await base44.entities.Material.delete(data.materialId);
-    return { ok: true };
+    if (material?.exam_id) await recalcFrequencies(base44, material.exam_id);
+    return { ok: true, deletedTopics };
   });
 
 export const generateRecallQuiz = createServerFn({ method: "POST" })

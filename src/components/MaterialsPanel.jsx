@@ -65,6 +65,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [uploading, setUploading] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
+  const [keepTopics, setKeepTopics] = useState(true);
   const [paperDelete, setPaperDelete] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [baselineOpen, setBaselineOpen] = useState(false);
@@ -360,6 +361,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
       preparePaperDelete(material);
       return;
     }
+    setKeepTopics(true);
     setConfirmTarget(material);
   };
 
@@ -380,14 +382,18 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     }
   };
 
-  const doDelete = async (material) => {
+  const doDelete = async (material, keep = true) => {
     setConfirmTarget(null);
     setBusyId(material.id);
     removeLocal(material.id);
     try {
       if (material.is_source) {
-        await removeSourceFile({ data: { materialId: material.id } });
-        toast.success("Source removed. Its topics are kept and marked “source removed”.");
+        const res = await removeSourceFile({ data: { materialId: material.id, keepTopics: keep } });
+        toast.success(
+          keep
+            ? "Source removed. Its topics are kept and marked “source removed”."
+            : `Source removed. ${res?.deletedTopics || 0} topic${res?.deletedTopics === 1 ? "" : "s"} deleted.`
+        );
       } else {
         await base44.entities.Material.delete(material.id);
         toast.success("File removed.");
@@ -623,14 +629,47 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
             <AlertDialogTitle>Delete “{confirmTarget?.file_name}”?</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmTarget?.is_source
-                ? "This removes the file from your sources. Its topics are kept and marked “source removed”."
+                ? "This removes the file from your sources."
                 : "This removes the file from your materials."}
             </AlertDialogDescription>
           </AlertDialogHeader>
+
+          {confirmTarget?.is_source && (
+            <div className="space-y-2">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Its topics</p>
+              <button
+                type="button"
+                onClick={() => setKeepTopics(true)}
+                className={`flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${keepTopics ? "border-[#2E4739] bg-[#F0F4F0]" : "border-[#EFE7D9] bg-white hover:bg-[#FBF9F4]"}`}
+              >
+                <span className={`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full border ${keepTopics ? "border-[#2E4739]" : "border-[#C9C2B4]"}`}>
+                  {keepTopics && <span className="h-2 w-2 rounded-full bg-[#2E4739]" />}
+                </span>
+                <span>
+                  <span className="block text-[12.5px] font-semibold text-[#1E2A24]">Keep the topics</span>
+                  <span className="block text-[11px] text-[#6B6A60]">They stay in your plan, marked “source removed”.</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setKeepTopics(false)}
+                className={`flex w-full items-start gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${!keepTopics ? "border-[#E2705A] bg-[#FDF1ED]" : "border-[#EFE7D9] bg-white hover:bg-[#FBF9F4]"}`}
+              >
+                <span className={`mt-0.5 flex h-4 w-4 flex-none items-center justify-center rounded-full border ${!keepTopics ? "border-[#E2705A]" : "border-[#C9C2B4]"}`}>
+                  {!keepTopics && <span className="h-2 w-2 rounded-full bg-[#E2705A]" />}
+                </span>
+                <span>
+                  <span className="block text-[12.5px] font-semibold text-[#1E2A24]">Delete the topics too</span>
+                  <span className="block text-[11px] text-[#6B6A60]">Permanently remove the topics from this file and their scheduled sessions.</span>
+                </span>
+              </button>
+            </div>
+          )}
+
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => confirmTarget && doDelete(confirmTarget)}
+              onClick={() => confirmTarget && doDelete(confirmTarget, confirmTarget?.is_source ? keepTopics : true)}
               className="bg-[#2E4739] text-[#FBF7F0] hover:bg-[#243a2e]"
             >
               Delete
