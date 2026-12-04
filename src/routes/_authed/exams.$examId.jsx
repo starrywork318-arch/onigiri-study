@@ -10,6 +10,7 @@ import ExamOverloadCard from "@/components/season/ExamOverloadCard";
 import ScheduleStrip from "@/components/ScheduleStrip";
 import TopicTable from "@/components/TopicTable";
 import { toast } from "sonner";
+import EditableText from "@/components/EditableText";
 
 export const Route = createFileRoute("/_authed/exams/$examId")({
   component: ExamPage,
@@ -122,8 +123,8 @@ function ExamPage() {
     return (
       <div className="mx-auto max-w-6xl px-5 py-16 text-center">
         <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
-        <p className="mt-3 text-[13px] text-[#6B6A60]">Couldn't load this exam. Your data is still safe.</p>
-        <button type="button" onClick={() => refetch()} className="mt-3 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]">Try again</button>
+        <p className="mt-3 text-[13px] text-[#6B6A60]"><EditableText id="exam.error.load">Couldn't load this exam. Your data is still safe.</EditableText></p>
+        <button type="button" onClick={() => refetch()} className="mt-3 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]"><EditableText id="exam.error.retry">Try again</EditableText></button>
       </div>
     );
   }
@@ -137,15 +138,19 @@ function ExamPage() {
   }
 
   if (loading) {
-    return <p className="mx-auto max-w-6xl px-5 py-12 text-[13px] text-[#8A867C]">Loading exam…</p>;
+    return <p className="mx-auto max-w-6xl px-5 py-12 text-[13px] text-[#8A867C]">
+          <EditableText id="exam.loading">Loading exam…</EditableText>
+        </p>;
   }
 
   if (!exam) {
     return (
       <div className="mx-auto max-w-6xl px-5 py-16 text-center">
-        <p className="text-[13px] text-[#8A867C]">That exam is no longer available.</p>
+        <p className="text-[13px] text-[#8A867C]">
+          <EditableText id="exam.unavailable">That exam is no longer available.</EditableText>
+        </p>
         <Link to="/exams" className="mt-3 inline-block text-[13px] font-semibold text-[#2E4739] underline">
-          Back to exams
+          <EditableText id="exam.back.to.exams">Back to exams</EditableText>
         </Link>
       </div>
     );
@@ -161,7 +166,7 @@ function ExamPage() {
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
       <Link to="/exams" className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8A867C] hover:text-[#2E4739]">
         <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} />
-        All exams
+        <EditableText id="exam.back">All exams</EditableText>
       </Link>
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
@@ -182,17 +187,23 @@ function ExamPage() {
             <p className="font-heading text-[24px] font-semibold leading-none text-[#E2705A]">
               {left >= 0 ? left : 0}
             </p>
-            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">days left</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">
+              <EditableText id="exam.metric.days">days left</EditableText>
+            </p>
           </div>
           <div className="h-8 w-px bg-[#EFE7D9]" />
           <div>
             <p className="font-heading text-[24px] font-semibold leading-none text-[#1E2A24]">{covered}</p>
-            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">of {leaves.length} started</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">
+              of {leaves.length} <EditableText id="exam.metric.started">started</EditableText>
+            </p>
           </div>
           <div className="h-8 w-px bg-[#EFE7D9]" />
           <div>
             <p className="font-heading text-[24px] font-semibold leading-none text-[#1E2A24]">{teachable}</p>
-            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">teachable</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">
+              <EditableText id="exam.metric.teachable">teachable</EditableText>
+            </p>
           </div>
         </div>
       </div>
@@ -207,9 +218,11 @@ function ExamPage() {
 
       <section className="mt-7">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">Next 14 days</h2>
+          <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
+            <EditableText id="exam.next.heading">Next 14 days</EditableText>
+          </h2>
           <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">
-            spaced to exam day
+            <EditableText id="exam.next.sub">spaced to exam day</EditableText>
           </span>
         </div>
         <div className="mt-3">
@@ -220,7 +233,7 @@ function ExamPage() {
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
-            Topics <span className="text-[#B9AE9B]">({leaves.length})</span>
+            <EditableText id="exam.topics.heading">Topics</EditableText> <span className="text-[#B9AE9B]">({leaves.length})</span>
           </h2>
           <div className="flex w-full max-w-sm items-center gap-2">
             <input

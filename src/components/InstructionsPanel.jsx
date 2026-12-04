@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BookOpen, ChevronDown } from "lucide-react";
 import { Label, useLabels } from "@/lib/LabelsContext";
+import EditableText from "@/components/EditableText";
 
 const STEPS = [
   "Upload your core notes here first. These define your topics.",
@@ -45,14 +46,13 @@ export default function InstructionsPanel({ examId, statusLine }) {
           {STEPS.map((text, i) => (
             <li key={i} className="flex gap-2 text-[11.5px] leading-relaxed text-[#6B6A60]">
               <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#2E4739] font-mono text-[9px] text-[#FBF7F0]">{i + 1}</span>
-              <span>{text}</span>
+              <EditableText id={`instr.step.${i}`}>{text}</EditableText>
             </li>
           ))}
           <li className="flex gap-2 text-[11.5px] leading-relaxed text-[#6B6A60]">
             <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#2E4739] font-mono text-[9px] text-[#FBF7F0]">4</span>
             <span>
-              {ppName} go in the {ppName} section{ppRenamed ? ` (your name for: ${ppDefault})` : ""}. They count how often topics
-              appear, and they never add topics.
+              {ppName} go in the {ppName} section{ppRenamed ? ` (your name for: ${ppDefault})` : ""}. <EditableText id="instr.step4.tail">They count how often topics appear, and they never add topics.</EditableText>
             </span>
           </li>
         </ol>
