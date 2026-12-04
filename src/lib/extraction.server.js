@@ -93,6 +93,62 @@ async function llm(base44, { prompt, schema, file_urls, model }) {
   });
 }
 
+// The vision model's file attachment caps at ~10 MB. Files over the cap are split
+// into page-range PDF chunks (OCR preserved per chunk). Truly huge files are
+// refused with a clear failure rather than letting a size error leak in as a topic.
+const MAX_EXTRACT_BYTES = 35 * 1024 * 1024; // refuse above this (Worker memory + chunk count)
+const CHUNK_TARGET_BYTES = 6 * 1024 * 1024; // aim each PDF chunk ≤ 6 MB
+const CHUNK_HARD_BYTES = 9 * 1024 * 1024; // never hand the model a chunk over ~9 MB
+
+const ERR_CANDIDATE_RE = /\b(error|too large|file size|under \d+\s?mb|cannot (read|process|open|load)|unable to (read|process|open|load)|exceeds?\s+(the\s+)?(limit|maximum|size))\b/i;
+function looksLikeError(c) {
+  return ERR_CANDIDATE_RE.test(String(c?.title || "")) || ERR_CANDIDATE_RE.test(String(c?.evidence || ""));
+}
+
+async function fetchFileBytes(base44, file_uri) {
+  const { signed_url } = await base44.asServiceRole.integrations.Core.CreateFileSignedUrl({ file_uri, expires_in: 300 });
+  const res = await fetch(signed_url);
+  if (!res.ok) throw new Error(`fetch ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+// Emit one page-range as a chunk, or recursively halve it until each part is under
+// the hard cap. A single page that still exceeds the cap (an oversized scanned
+// page) is skipped with a log entry rather than handed to the model.
+async function flushRange(base44, src, s, e, baseName, log) {
+  const { PDFDocument } = await import("pdf-lib");
+  const out = await PDFDocument.create();
+  const pages = await out.copyPages(src, Array.from({ length: e - s }, (_, i) => s + i));
+  pages.forEach((p) => out.addPage(p));
+  const saved = await out.save();
+  if (saved.byteLength > CHUNK_HARD_BYTES) {
+    if (e - s <= 1) { log?.({ stage: "chunk-skip", pages: s + 1, bytes: saved.byteLength }); return []; }
+    const mid = s + Math.floor((e - s) / 2);
+    const a = await flushRange(base44, src, s, mid, baseName, log);
+    const b = await flushRange(base44, src, mid, e, baseName, log);
+    return [...a, ...b];
+  }
+  const file = new File([saved], `${baseName}-p${s + 1}-${e}.pdf`, { type: "application/pdf" });
+  const { file_uri } = await base44.asServiceRole.integrations.Core.UploadPrivateFile({ file });
+  return [{ file_uri, startPage: s + 1, endPage: e }];
+}
+
+async function splitPdfIntoChunks(base44, file_uri, baseName, log) {
+  const { PDFDocument } = await import("pdf-lib");
+  const bytes = await fetchFileBytes(base44, file_uri);
+  const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+  const total = src.getPageCount();
+  const bytesPerPage = bytes.byteLength / Math.max(1, total);
+  const pagesPerChunk = Math.max(1, Math.floor(CHUNK_TARGET_BYTES / Math.max(1, bytesPerPage)));
+  const chunks = [];
+  for (let s = 0; s < total; s += pagesPerChunk) {
+    const e = Math.min(total, s + pagesPerChunk);
+    const part = await flushRange(base44, src, s, e, baseName, log);
+    chunks.push(...part);
+  }
+  return chunks;
+}
+
 async function findOrCreateHeading(base44, examId, title, cache) {
   const key = normTitle(title);
   if (!key) return null;
