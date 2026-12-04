@@ -301,6 +301,14 @@ export const reviewSuggestion = createServerFn({ method: "POST" })
       source_material_id: sug.material_id,
       source_file_name: material?.file_name || sug.source_section,
     });
+    // Past-paper cluster suggestions link back to their source questions; adding
+    // the topic clears those questions from the Unmatched tray.
+    if (Array.isArray(sug.question_ids) && sug.question_ids.length) {
+      await base44.entities.UnmatchedQuestion.updateMany(
+        { id: { $in: sug.question_ids } },
+        { $set: { status: "created", created_topic_id: topic.id } }
+      );
+    }
     await base44.entities.TopicSuggestion.update(data.suggestionId, { status: "added" });
     return { added: true, topic };
   });
@@ -322,11 +330,12 @@ export const reviewAllSuggestions = createServerFn({ method: "POST" })
       return { count: pending.length };
     }
     let count = 0;
+    const uqUpdates = [];
     for (const sug of pending) {
       let headingId = sug.heading_id;
       if (!headingId) headingId = (await findOrCreateHeading(base44, sug.exam_id, sug.suggested_heading || "New topics"))?.id;
       const material = await base44.entities.Material.get(sug.material_id).catch(() => null);
-      await base44.entities.Topic.create({
+      const topic = await base44.entities.Topic.create({
         exam_id: sug.exam_id,
         parent_id: headingId || null,
         title: sug.topic_title.slice(0, 180),
@@ -337,9 +346,13 @@ export const reviewAllSuggestions = createServerFn({ method: "POST" })
         source_material_id: sug.material_id,
         source_file_name: material?.file_name || sug.source_section,
       });
+      if (Array.isArray(sug.question_ids)) {
+        for (const qid of sug.question_ids) uqUpdates.push({ id: qid, status: "created", created_topic_id: topic.id });
+      }
       await base44.entities.TopicSuggestion.update(sug.id, { status: "added" });
       count += 1;
     }
+    if (uqUpdates.length) await base44.entities.UnmatchedQuestion.bulkUpdate(uqUpdates);
     return { count };
   });
 
@@ -408,6 +421,109 @@ export const createTopicFromUnmatched = createServerFn({ method: "POST" })
     });
     await base44.entities.UnmatchedQuestion.update(data.unmatchedId, { status: "created", created_topic_id: topic.id });
     return { topic };
+  });
+
+// Cluster pending unmatched past-paper questions into examinable themes and
+// propose new topics for clusters of 3+ that are not already covered by an
+// existing topic. Reuses the TopicSuggestion review tray (source_stage
+// "past_paper"); each suggestion carries question_ids so adding it marks those
+// questions created and clears them from the Unmatched tray. Re-running the
+// pass skips questions already referenced by a pending suggestion, so it never
+// creates duplicate suggestions.
+export const clusterUnmatched = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const exam = await base44.entities.Exam.get(data.examId);
+    const pending = asList(await base44.entities.UnmatchedQuestion.filter({ exam_id: data.examId, status: "pending" }));
+    if (pending.length < 3) return { suggested: 0, questionsGrouped: 0, pending: pending.length };
+
+    const existingSugs = asList(await base44.entities.TopicSuggestion.filter({ exam_id: data.examId, status: "pending" }));
+    const alreadyClustered = new Set();
+    for (const s of existingSugs) {
+      if (Array.isArray(s.question_ids)) for (const qid of s.question_ids) alreadyClustered.add(qid);
+    }
+    const questions = pending.filter((q) => !alreadyClustered.has(q.id));
+    if (questions.length < 3) return { suggested: 0, questionsGrouped: 0, pending: pending.length };
+
+    const existingTopics = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
+    const existingTitles = existingTopics.filter((t) => !t.is_heading).map((t) => t.title);
+    const headings = existingTopics.filter((t) => t.is_heading);
+    const headingCache = new Map(headings.map((h) => [normTitle(h.title), h]));
+
+    const prompt = `You group past exam questions into examinable topic themes for a university student.\nCourse: ${examLabel(exam)}.\nThe student already has these topics (do NOT propose a group covered by one of them, even if worded differently — compare by meaning):\n${existingTitles.map((t) => `- ${t}`).join("\n") || "(none)"}\n\nHere are past-paper questions that matched no existing topic:\n${questions.map((q, i) => `${i + 1}. ${q.question_text}`).join("\n")}\n\nGroup questions that test the SAME examinable theme. For each group return:\n- "title": a short topic title (max 9 words) a student would recognise.\n- "heading": an existing grand heading name if it fits, otherwise a new heading name.\n- "reason": one line why this is a distinct, examinable topic worth adding.\n- "question_numbers": the 1-indexed numbers of the questions in the group.\nOnly return groups with 3 or more questions. A question belongs to at most one group. If no group reaches 3, return an empty clusters array.`;
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          clusters: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                heading: { type: "string" },
+                reason: { type: "string" },
+                question_numbers: { type: "array", items: { type: "number" } },
+              },
+              required: ["title", "heading", "question_numbers"],
+            },
+          },
+        },
+        required: ["clusters"],
+      },
+    });
+    let clusters = (Array.isArray(result?.clusters) ? result.clusters : [])
+      .map((c) => {
+        const ids = (Array.isArray(c.question_numbers) ? c.question_numbers : [])
+          .map((n) => questions[Number(n) - 1]?.id)
+          .filter(Boolean);
+        return { ...c, ids };
+      })
+      .filter((c) => c.ids.length >= 3);
+    if (!clusters.length) return { suggested: 0, questionsGrouped: 0, pending: pending.length };
+
+    // Dedup by meaning so a cluster isn't proposed when an equivalent topic
+    // already exists under a different name.
+    if (clusters.length && existingTitles.length) {
+      const dedup = await base44.asServiceRole.integrations.Core.InvokeLLM({
+        prompt: `A student already has these topics:\n${existingTitles.map((t) => `- ${t}`).join("\n")}\n\nHere are candidate new topics:\n${clusters.map((c, i) => `${i + 1}. ${c.title}`).join("\n")}\n\nReturn the NUMBERS of candidates already covered by an existing topic BY MEANING (so "MI management" is covered by "Ischaemic heart disease"). Return { "covered": [numbers] }. An empty array if none are covered.`,
+        response_json_schema: { type: "object", properties: { covered: { type: "array", items: { type: "number" } } }, required: ["covered"] },
+      });
+      const covered = new Set(Array.isArray(dedup?.covered) ? dedup.covered : []);
+      clusters = clusters.filter((_, i) => !covered.has(i + 1));
+    }
+    if (!clusters.length) return { suggested: 0, questionsGrouped: 0, pending: pending.length };
+
+    let suggested = 0;
+    let questionsGrouped = 0;
+    for (const c of clusters) {
+      const title = String(c.title || "").trim().slice(0, 180);
+      if (!title) continue;
+      const heading = String(c.heading || "New topics").trim().slice(0, 180);
+      await base44.entities.TopicSuggestion.create({
+        exam_id: data.examId,
+        material_id: questions[0]?.material_id || "",
+        topic_title: title,
+        suggested_heading: heading,
+        heading_id: headingCache.get(normTitle(heading))?.id || null,
+        reason: String(c.reason || "").slice(0, 300),
+        source_section: "Past-paper cluster",
+        classification: "core",
+        confidence: Math.min(1, c.ids.length / 5),
+        medical_system: "",
+        source_stage: "past_paper",
+        question_ids: c.ids,
+        question_count: c.ids.length,
+        evidence: `${c.ids.length} past-paper question${c.ids.length === 1 ? "" : "s"} group under this theme`,
+        status: "pending",
+      });
+      suggested += 1;
+      questionsGrouped += c.ids.length;
+    }
+    return { suggested, questionsGrouped, pending: pending.length };
   });
 
 // Removing a source file either keeps its topics (marked "source removed") or,

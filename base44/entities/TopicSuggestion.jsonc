@@ -68,14 +68,27 @@
       "type": "string",
       "enum": [
         "discovery",
-        "audit"
+        "audit",
+        "past_paper"
       ],
       "enumColors": [
         "blue",
-        "purple"
+        "purple",
+        "pink"
       ],
       "default": "discovery",
-      "description": "Whether the candidate came from the initial discovery pass or the completeness audit"
+      "description": "Where the candidate came from: initial source discovery, the completeness audit, or a cluster of past-paper questions"
+    },
+    "question_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "For past-paper clusters: the UnmatchedQuestion ids that group under this suggested topic"
+    },
+    "question_count": {
+      "type": "number",
+      "description": "For past-paper clusters: how many questions group under this topic"
     },
     "status": {
       "type": "string",
