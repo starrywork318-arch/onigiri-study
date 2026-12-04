@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { base44 } from "@/api/base44Client";
+import { loadStudyData } from "@/lib/study-cache";
 import { toast } from "sonner";
 
 const EMPTY = { name: "", course_code: "", semester: "", exam_date: "", exam_time: "09:00", exam_type: "" };
@@ -67,6 +68,9 @@ export default function ExamDialog({ exam, open: controlledOpen, onClose, onSave
         const created = await base44.entities.Exam.create(payload);
         setForm(EMPTY);
         setInternalOpen(false);
+        // Refresh the shared study cache so the new exam shows on Exams, Today
+        // and Season immediately (the cache is otherwise stale for 60s).
+        await loadStudyData(true);
         navigate({ to: "/exams/$examId", params: { examId: created.id } });
       }
     } catch {
@@ -80,7 +84,13 @@ export default function ExamDialog({ exam, open: controlledOpen, onClose, onSave
     <Dialog
       open={isOpen}
       onOpenChange={(o) => {
-        if (!o) close();
+        // Create mode: the trigger fires onOpenChange(true) — without setting
+        // internalOpen the dialog never opens. Edit mode stays parent-controlled.
+        if (o) {
+          if (!editMode) setInternalOpen(true);
+        } else {
+          close();
+        }
       }}
     >
       {!editMode && (
