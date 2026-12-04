@@ -4,24 +4,25 @@ import { Play, Square, Clock, Award } from "lucide-react";
 import { endFocus, focusStats, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
 
 const START_KEY = "onigiri-focus-start";
+const DOTS = ["#FFD43B", "#FF6B9D", "#22C3D9", "#FF9F40"];
 
 const V = {
   arcade: {
-    card: "rounded-2xl border border-yellow-500/30 bg-black p-5 shadow-[0_0_24px_-8px_rgba(255,212,59,0.35)]",
-    head: "text-yellow-400",
-    meta: "font-mono text-[11px] text-gray-400",
-    timer: "font-mono text-5xl font-bold tracking-tight text-yellow-300",
-    timerStyle: { textShadow: "0 0 12px rgba(255,212,59,0.45)" },
-    sub: "font-mono text-[11px] text-gray-500",
-    msOn: "border-yellow-400 bg-yellow-400/15",
+    card: "rounded-2xl border-2 border-yellow-300 bg-white p-5 shadow-[0_12px_30px_-14px_rgba(255,200,40,0.5)]",
+    head: "text-[#1E2A24]",
+    meta: "font-mono text-[11px] text-[#8A867C]",
+    timer: "font-mono text-5xl font-bold tracking-tight text-[#1E2A24]",
+    timerStyle: {},
+    sub: "font-mono text-[11px] text-[#8A867C]",
+    msOn: "border-yellow-400 bg-yellow-100",
     msOnDot: "bg-yellow-400",
-    msOff: "border-white/10 bg-white/5",
-    msOffDot: "bg-gray-600",
-    msTxt: "text-gray-400",
-    stay: "bg-yellow-400 text-black",
-    stop: "border-red-500 bg-red-500/15 text-red-300",
-    reward: "border-yellow-400/50 bg-yellow-400/10 text-yellow-200",
-    note: "text-gray-500",
+    msOff: "border-[#EFE7D9] bg-[#FFFDF9]",
+    msOffDot: "bg-[#DCCFB6]",
+    msTxt: "text-[#A9A296]",
+    stay: "bg-[#FFD43B] text-[#1E2A24]",
+    stop: "border-rose-300 bg-rose-50 text-rose-600",
+    reward: "border-yellow-300 bg-yellow-100 text-yellow-800",
+    note: "text-[#8A867C]",
   },
   today: {
     card: "card-craft p-5",
@@ -140,7 +141,7 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
       </div>
 
       <div className="mb-4 grid grid-cols-4 gap-1.5">
-        {FOCUS_MILESTONES.map((m) => {
+        {FOCUS_MILESTONES.map((m, i) => {
           const on = elapsedMin >= m.minutes;
           return (
             <div
@@ -148,7 +149,7 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
               className={`rounded-md border px-1 py-1.5 text-center ${on ? v.msOn : v.msOff}`}
               title={`${m.label} · ${m.minutes} min`}
             >
-              <span className={`block h-2 w-2 rounded-full ${on ? v.msOnDot : v.msOffDot}`} />
+              <span className="block h-2 w-2 rounded-full" style={{ background: on ? DOTS[i] : "#DCCFB6" }} />
               <span className={`mt-1 block font-mono text-[9px] ${v.msTxt}`}>{m.minutes}</span>
             </div>
           );

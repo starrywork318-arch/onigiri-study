@@ -4,8 +4,8 @@ import { makeGame, step, repopIfReady } from "@/lib/arcade/arcade-engine";
 import { draw, GAME_W, GAME_H } from "@/lib/arcade/arcade-render";
 import { levelFromXp, xpInLevel, XP_PER_LEVEL_VAL } from "@/lib/arcade/arcade-state";
 
-const ICON_BTN = "grid h-9 w-9 place-items-center rounded-full border border-yellow-500/40 bg-black text-yellow-300 transition-colors hover:bg-yellow-500/10";
-const DIR_BTN = "grid h-12 w-12 place-items-center rounded-xl border border-yellow-500/40 bg-black text-yellow-300 active:bg-yellow-500/10";
+const ICON_BTN = "grid h-9 w-9 place-items-center rounded-full border border-[#E6DCCB] bg-white text-[#1E2A24] transition-colors hover:bg-[#F1EADF]";
+const DIR_BTN = "grid h-12 w-12 place-items-center rounded-xl border border-[#E6DCCB] bg-white text-[#1E2A24] active:bg-[#F1EADF]";
 
 export default function ArcadeGame({ arcade }) {
   const canvasRef = useRef(null);
@@ -110,11 +110,11 @@ export default function ArcadeGame({ arcade }) {
   const xpInLvl = xpInLevel(arcade.state.xp);
 
   return (
-    <div className="rounded-2xl border border-yellow-500/30 bg-black p-4 shadow-[0_0_24px_-10px_rgba(255,212,59,0.4)]">
+    <div className="rounded-2xl border-2 border-yellow-300 bg-white p-4 shadow-[0_12px_30px_-14px_rgba(255,200,40,0.5)]">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-yellow-400">Maze</p>
-          <h2 className="font-heading text-[18px] font-bold text-yellow-300">Pixel Arcade</h2>
+          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-pink-500">Maze</p>
+          <h2 className="font-heading text-[18px] font-bold text-[#1E2A24]">Pixel Arcade</h2>
         </div>
         <div className="flex items-center gap-1.5">
           <button type="button" onClick={togglePause} className={ICON_BTN} title="Pause (P)">
@@ -129,17 +129,17 @@ export default function ArcadeGame({ arcade }) {
         </div>
       </div>
 
-      <div className="mb-3 rounded-lg border border-yellow-500/20 bg-black px-3 py-2">
+      <div className="mb-3 rounded-lg border border-[#EFE7D9] bg-[#FFFDF9] px-3 py-2">
         <div className="flex items-center justify-between text-[12px]">
-          <span className="font-mono text-yellow-400">LVL {lvl}</span>
-          <span className="font-mono text-yellow-400">{xpInLvl}/{XP_PER_LEVEL_VAL} XP</span>
+          <span className="font-mono text-[#1E2A24]">LVL {lvl}</span>
+          <span className="font-mono text-[#8A867C]">{xpInLvl}/{XP_PER_LEVEL_VAL} XP</span>
         </div>
-        <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div className="h-full bg-yellow-400" style={{ width: `${(xpInLvl / XP_PER_LEVEL_VAL) * 100}%` }} />
+        <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-[#F1EADF]">
+          <div className="h-full bg-[#FFD43B]" style={{ width: `${(xpInLvl / XP_PER_LEVEL_VAL) * 100}%` }} />
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-blue-500/40 bg-black p-2">
+      <div className="overflow-hidden rounded-xl border-2 border-[#1E2A24] bg-black p-2">
         <canvas ref={canvasRef} width={GAME_W} height={GAME_H} className="block w-full" style={{ imageRendering: "pixelated" }} />
       </div>
 
@@ -164,7 +164,7 @@ export default function ArcadeGame({ arcade }) {
           <span />
         </div>
       </div>
-      <p className="mt-2 font-mono text-[10.5px] text-gray-500">
+      <p className="mt-2 font-mono text-[10.5px] text-[#8A867C]">
         Arrows / WASD to move. P pause · M mute. Eat pellets, grab power pellets, chomp ghosts.
       </p>
     </div>
