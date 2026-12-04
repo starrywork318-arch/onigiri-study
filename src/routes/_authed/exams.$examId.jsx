@@ -121,6 +121,28 @@ function ExamPage() {
     }
   };
 
+  // Drag-and-drop re-parenting: only parent_id changes. The optimistic patch
+  // moves the row immediately; the server update confirms it. On failure the
+  // row is restored to its original heading. No record is created or deleted.
+  const moveTopicToHeading = async (topicId, newParentId) => {
+    const topic = topics.find((t) => t.id === topicId);
+    if (!topic) return;
+    const oldParentId = topic.parent_id || "";
+    const next = newParentId || "";
+    if (oldParentId === next) return;
+    patchTopics((prev) => prev.map((t) => (t.id === topicId ? { ...t, parent_id: next } : t)));
+    try {
+      await base44.entities.Topic.update(topicId, { parent_id: next });
+      toast(`Moved “${topic.title}”.`, {
+        duration: 8000,
+        action: { label: "Undo", onClick: () => moveTopicToHeading(topicId, oldParentId) },
+      });
+    } catch {
+      patchTopics((prev) => prev.map((t) => (t.id === topicId ? { ...t, parent_id: oldParentId } : t)));
+      toast.error("Could not move that topic.");
+    }
+  };
+
   if (loadError) {
     return (
       <div className="mx-auto max-w-6xl px-5 py-16 text-center">
@@ -272,6 +294,7 @@ function ExamPage() {
             onChange={refreshTopics}
             onDeleteTopic={deleteTopic}
             onDeleteHeading={deleteHeading}
+            onMoveTopic={moveTopicToHeading}
           />
         </div>
       </section>
