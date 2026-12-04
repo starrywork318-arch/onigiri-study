@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -7,55 +7,98 @@ import { Label } from "@/components/ui/label";
 import { base44 } from "@/api/base44Client";
 import { toast } from "sonner";
 
-const EMPTY = { name: "", course_code: "", semester: "", exam_date: "", exam_time: "09:00" };
+const EMPTY = { name: "", course_code: "", semester: "", exam_date: "", exam_time: "09:00", exam_type: "" };
 
-export default function ExamDialog() {
+// Used two ways:
+//  - Create (default): renders its own "New exam" trigger and navigates to the
+//    new exam's workspace on success.
+//  - Edit: pass `exam` + `open` + `onClose` + `onSaved`. No trigger is rendered;
+//    the parent controls visibility, and saving updates the existing record.
+export default function ExamDialog({ exam, open: controlledOpen, onClose, onSaved }) {
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const editMode = Boolean(exam);
+  const [internalOpen, setInternalOpen] = useState(false);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (editMode && exam) {
+      setForm({
+        name: exam.name || "",
+        course_code: exam.course_code || "",
+        semester: exam.semester || "",
+        exam_date: exam.exam_date || "",
+        exam_time: exam.exam_time || "09:00",
+        exam_type: exam.exam_type || "",
+      });
+    }
+  }, [exam, editMode, controlledOpen]);
+
+  const isOpen = editMode ? controlledOpen : internalOpen;
+  const close = () => {
+    if (editMode) onClose?.();
+    else setInternalOpen(false);
+  };
 
   const update = (field) => (event) => setForm((prev) => ({ ...prev, [field]: event.target.value }));
 
   const submit = async (event) => {
-    event.preventDefault();
+    event?.preventDefault();
     if (!form.name.trim() || !form.exam_date) {
       toast.error("Add a course name and the exam date.");
       return;
     }
     setSaving(true);
     try {
-      const exam = await base44.entities.Exam.create({
+      const payload = {
         name: form.name.trim(),
         course_code: form.course_code.trim(),
         semester: form.semester.trim(),
         exam_date: form.exam_date,
         exam_time: form.exam_time,
-      });
-      setForm(EMPTY);
-      setOpen(false);
-      navigate({ to: "/exams/$examId", params: { examId: exam.id } });
-    } catch (error) {
-      toast.error("Could not create the exam. Try again.");
+        exam_type: form.exam_type.trim(),
+      };
+      if (editMode) {
+        await base44.entities.Exam.update(exam.id, payload);
+        toast.success("Exam updated.");
+        onSaved?.();
+        onClose?.();
+      } else {
+        const created = await base44.entities.Exam.create(payload);
+        setForm(EMPTY);
+        setInternalOpen(false);
+        navigate({ to: "/exams/$examId", params: { examId: created.id } });
+      }
+    } catch {
+      toast.error(editMode ? "Could not update the exam. Try again." : "Could not create the exam. Try again.");
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#2E4739] px-4 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2.2} />
-          New exam
-        </button>
-      </DialogTrigger>
+    <Dialog
+      open={isOpen}
+      onOpenChange={(o) => {
+        if (!o) close();
+      }}
+    >
+      {!editMode && (
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-[#2E4739] px-4 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.2} />
+            New exam
+          </button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-md rounded-3xl border-[#E2D8C7] bg-[#FFFDF9]">
         <DialogHeader>
-          <DialogTitle className="font-heading text-2xl font-semibold text-[#1E2A24]">Add an exam</DialogTitle>
+          <DialogTitle className="font-heading text-2xl font-semibold text-[#1E2A24]">
+            {editMode ? "Edit exam" : "Add an exam"}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
           <div>
@@ -87,6 +130,15 @@ export default function ExamDialog() {
               />
             </div>
           </div>
+          <div>
+            <Label className="text-[11px] uppercase tracking-[0.12em] text-[#8A867C]">Exam type</Label>
+            <Input
+              value={form.exam_type}
+              onChange={update("exam_type")}
+              placeholder="Written · OSCE · MCQ · Practical"
+              className="mt-1 rounded-xl border-[#E2D8C7] bg-white"
+            />
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label className="text-[11px] uppercase tracking-[0.12em] text-[#8A867C]">Exam date</Label>
@@ -112,7 +164,7 @@ export default function ExamDialog() {
             disabled={saving}
             className="mt-2 w-full rounded-full bg-[#2E4739] py-2.5 text-[13px] font-semibold text-[#FBF7F0] disabled:opacity-60"
           >
-            {saving ? "Creating…" : "Create exam"}
+            {saving ? (editMode ? "Saving…" : "Creating…") : editMode ? "Save changes" : "Create exam"}
           </button>
         </form>
       </DialogContent>

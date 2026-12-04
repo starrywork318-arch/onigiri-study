@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, BadgeCheck } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Pencil } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { FAMILIARITY_META, formatLongDate } from "@/lib/scheduler";
 import FamiliarityBadge from "@/components/FamiliarityBadge";
 import TeachPanel from "@/components/TeachPanel";
 import RecallPanel from "@/components/RecallPanel";
 import SkimPanel from "@/components/SkimPanel";
+import TopicEditDialog from "@/components/TopicEditDialog";
 import { Label } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/topics/$topicId")({
@@ -23,6 +24,7 @@ function TopicPage() {
   const { topicId } = Route.useParams();
   const [state, setState] = useState({ loading: true, topic: null, exam: null });
   const [tab, setTab] = useState("teach");
+  const [editOpen, setEditOpen] = useState(false);
 
   const load = useCallback(async () => {
     const topic = await base44.entities.Topic.get(topicId);
@@ -74,13 +76,38 @@ function TopicPage() {
             </h1>
           </div>
           <div className="flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setEditOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-2.5 py-1 text-[11px] font-medium text-[#2E4739] hover:bg-[#F1EADF]"
+            >
+              <Pencil className="h-3 w-3" /> Edit
+            </button>
             <FamiliarityBadge level={topic.familiarity} />
             <span className="font-mono text-[10px] text-[#A9A296]">{topic.frequency || 0}× past papers</span>
+            {((topic.manual_priority && topic.manual_priority !== "none") || (topic.manual_classification && topic.manual_classification !== "auto")) && (
+              <div className="flex flex-wrap justify-end gap-1">
+                {topic.manual_priority === "high" && <span className="rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-medium text-rose-700">high priority</span>}
+                {topic.manual_priority === "medium" && <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-medium text-amber-700">medium priority</span>}
+                {topic.manual_priority === "low" && <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9px] font-medium text-sky-700">low priority</span>}
+                {topic.manual_classification === "must" && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700">always must</span>}
+                {topic.manual_classification === "optional" && <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9px] font-medium text-sky-700">always optional</span>}
+              </div>
+            )}
           </div>
         </div>
 
         {topic.summary && (
-          <p className="mt-3 text-[13px] leading-relaxed text-[#6B6A60]">{topic.summary}</p>
+          <div className="mt-3">
+            <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#A9A296]">AI summary</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-[#6B6A60]">{topic.summary}</p>
+          </div>
+        )}
+        {topic.personal_notes && (
+          <div className="mt-3 rounded-2xl border border-[#E2D8C7] bg-[#FBF7F0] p-3">
+            <p className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#2E4739]">Your notes</p>
+            <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[#1E2A24]">{topic.personal_notes}</p>
+          </div>
         )}
 
         {topic.key_terms?.length > 0 && (
@@ -128,6 +155,10 @@ function TopicPage() {
         {tab === "recall" && <RecallPanel topic={topic} onVerified={load} />}
         {tab === "skim" && <SkimPanel topic={topic} onVerified={load} />}
       </div>
+
+      {editOpen && (
+        <TopicEditDialog topic={topic} open={editOpen} onClose={() => setEditOpen(false)} onSaved={load} />
+      )}
     </div>
   );
 }

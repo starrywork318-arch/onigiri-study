@@ -23,6 +23,10 @@
       "type": "string",
       "description": "Start time of the exam, e.g. 09:00"
     },
+    "exam_type": {
+      "type": "string",
+      "description": "Exam format, e.g. Written, OSCE, MCQ, Practical"
+    },
     "notes_uri": {
       "type": "string",
       "description": "Private storage uri of the uploaded notes"

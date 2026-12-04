@@ -11,6 +11,7 @@ import ScheduleStrip from "@/components/ScheduleStrip";
 import TopicTable from "@/components/TopicTable";
 import { toast } from "sonner";
 import EditableText from "@/components/EditableText";
+import ExamDialog from "@/components/ExamDialog";
 
 export const Route = createFileRoute("/_authed/exams/$examId")({
   component: ExamPage,
@@ -21,6 +22,7 @@ function ExamPage() {
   const { exams, topics, status, fetchedAt, refetch, refreshTopics, patchTopics } = useStudyData();
   const [newTopic, setNewTopic] = useState("");
   const [saving, setSaving] = useState(false);
+  const [examEditOpen, setExamEditOpen] = useState(false);
 
   const exam = exams.find((e) => e.id === examId) || null;
   const examTopics = topics.filter((t) => t.exam_id === examId);
@@ -180,7 +182,15 @@ function ExamPage() {
           <p className="mt-2 text-[13px] text-[#6B6A60]">
             {formatLongDate(exam.exam_date)}
             {exam.exam_time ? ` · ${exam.exam_time}` : ""}
+            {exam.exam_type && <span className="text-[#A9A296]"> · {exam.exam_type}</span>}
           </p>
+          <button
+            type="button"
+            onClick={() => setExamEditOpen(true)}
+            className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1 text-[11px] font-medium text-[#2E4739] hover:bg-[#F1EADF]"
+          >
+            Edit exam
+          </button>
         </div>
         <div className="flex items-center gap-5 rounded-2xl border border-[#E2D8C7] bg-white px-5 py-3">
           <div>
@@ -265,6 +275,9 @@ function ExamPage() {
           />
         </div>
       </section>
+      {examEditOpen && (
+        <ExamDialog exam={exam} open={examEditOpen} onClose={() => setExamEditOpen(false)} onSaved={refetch} />
+      )}
     </div>
   );
 }

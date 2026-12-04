@@ -86,6 +86,12 @@ export function importanceFor(frequency, maxFrequency) {
 }
 
 export function priorityFor(topic, maxFrequency, fromISO = todayISO()) {
+  // Manual priority override: when set, it replaces the automatic ranking
+  // score entirely. Topics without an override keep the original algorithm.
+  const mp = topic?.manual_priority;
+  if (mp === "high") return 100;
+  if (mp === "medium") return 20;
+  if (mp === "low") return 0.01;
   const mastery = masteryFor(topic, fromISO);
   return importanceFor(topic?.frequency, maxFrequency) * (1.15 - mastery);
 }
@@ -153,12 +159,19 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
 
   return days.map((day) => {
     const ordered = [...day.reviews].sort((a, b) => b.priority - a.priority);
-    const mustCount = ordered.length === 0 ? 0 : Math.max(1, Math.ceil(ordered.length * 0.6));
+    // Manual Must/Optional override: forced topics are placed first, then the
+    // automatic 60/40 split runs over the remaining (auto) topics.
+    const forcedMust = ordered.filter((o) => o.topic.manual_classification === "must");
+    const forcedOptional = ordered.filter((o) => o.topic.manual_classification === "optional");
+    const auto = ordered.filter(
+      (o) => !o.topic.manual_classification || o.topic.manual_classification === "auto"
+    );
+    const autoMustCount = auto.length === 0 ? 0 : Math.max(1, Math.ceil(auto.length * 0.6));
     return {
       date: day.date,
       label: day.label,
-      must: ordered.slice(0, mustCount),
-      optional: ordered.slice(mustCount),
+      must: [...forcedMust, ...auto.slice(0, autoMustCount)],
+      optional: [...forcedOptional, ...auto.slice(autoMustCount)],
       total: ordered.length,
     };
   });

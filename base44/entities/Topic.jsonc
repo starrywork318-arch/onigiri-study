@@ -128,6 +128,42 @@
     "recheck_count": {
       "type": "number",
       "description": "How many re-verification events this topic has had"
+    },
+    "manual_priority": {
+      "type": "string",
+      "enum": [
+        "none",
+        "high",
+        "medium",
+        "low"
+      ],
+      "enumColors": [
+        "gray",
+        "red",
+        "yellow",
+        "blue"
+      ],
+      "default": "none",
+      "description": "Optional manual priority override. 'none' = use the automatic ranking; high/medium/low forces the topic up or down the queue."
+    },
+    "manual_classification": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "must",
+        "optional"
+      ],
+      "enumColors": [
+        "gray",
+        "green",
+        "blue"
+      ],
+      "default": "auto",
+      "description": "Optional override of the Must/Optional split. 'auto' = let the ranking decide; 'must'/'optional' forces the classification in every schedule."
+    },
+    "personal_notes": {
+      "type": "string",
+      "description": "The student's own notes for this topic. Distinct from the AI-generated summary; not used by ranking or AI prompts."
     }
   },
   "required": [

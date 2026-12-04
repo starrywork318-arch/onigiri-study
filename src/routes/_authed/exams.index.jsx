@@ -6,6 +6,7 @@ import { useStudyData } from "@/lib/study-cache";
 import ExamDialog from "@/components/ExamDialog";
 import ImportSchedule from "@/components/ImportSchedule";
 import EditableText from "@/components/EditableText";
+import ExamCardMenu from "@/components/ExamCardMenu";
 
 export const Route = createFileRoute("/_authed/exams/")({
   component: ExamsPage,
@@ -84,48 +85,60 @@ function ExamsPage() {
             const teachable = examTopics.filter((topic) => topic.familiarity === "teach").length;
             const left = daysUntil(exam.exam_date);
             return (
-              <Link
+              <div
                 key={exam.id}
-                to="/exams/$examId"
-                params={{ examId: exam.id }}
-                className="group flex flex-col justify-between rounded-[24px] border border-[#E2D8C7] bg-white p-5 transition-shadow hover:shadow-[0_24px_48px_-36px_rgba(30,42,36,0.5)]"
+                className="group relative flex flex-col justify-between rounded-[24px] border border-[#E2D8C7] bg-white p-5 transition-shadow hover:shadow-[0_24px_48px_-36px_rgba(30,42,36,0.5)]"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8A867C]">
-                      {exam.course_code || "Course"}
-                    </p>
-                    <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
-                        left < 7 ? "bg-rose-50 text-rose-700" : "bg-[#F1EADF] text-[#6B6A60]"
-                      }`}
-                    >
-                      {left >= 0 ? `${left}d left` : "past"}
-                    </span>
-                  </div>
-                  <h2 className="mt-2 font-heading text-[20px] font-semibold leading-tight text-[#1E2A24]">
-                    <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
-                  </h2>
-                  <p className="mt-1 text-[11.5px] text-[#8A867C]">
-                    {formatLongDate(exam.exam_date)}
-                    {exam.exam_time ? ` · ${exam.exam_time}` : ""}
+                <div className="flex items-start justify-between gap-3">
+                  <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8A867C]">
+                    {exam.course_code || "Course"}
                   </p>
-                  <div className="mt-4 flex gap-4">
-                    <div>
-                      <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{examTopics.length}</p>
-                      <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">topics</p>
+                  <ExamCardMenu exam={exam} onChanged={refetch} />
+                </div>
+                <Link
+                  to="/exams/$examId"
+                  params={{ examId: exam.id }}
+                  className="mt-2 flex flex-1 flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 font-mono text-[10px] ${
+                          left < 7 ? "bg-rose-50 text-rose-700" : "bg-[#F1EADF] text-[#6B6A60]"
+                        }`}
+                      >
+                        {left >= 0 ? `${left}d left` : "past"}
+                      </span>
+                      {exam.exam_type && (
+                        <span className="rounded-full bg-[#F1EADF] px-2 py-0.5 font-mono text-[10px] text-[#6B6A60]">
+                          {exam.exam_type}
+                        </span>
+                      )}
                     </div>
-                    <div>
-                      <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{teachable}</p>
-                      <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">teachable</p>
+                    <h2 className="mt-2 font-heading text-[20px] font-semibold leading-tight text-[#1E2A24]">
+                      <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
+                    </h2>
+                    <p className="mt-1 text-[11.5px] text-[#8A867C]">
+                      {formatLongDate(exam.exam_date)}
+                      {exam.exam_time ? ` · ${exam.exam_time}` : ""}
+                    </p>
+                    <div className="mt-4 flex gap-4">
+                      <div>
+                        <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{examTopics.length}</p>
+                        <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">topics</p>
+                      </div>
+                      <div>
+                        <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{teachable}</p>
+                        <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">teachable</p>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="mt-4 flex items-center justify-between border-t border-[#F3EBDE] pt-3 text-[11.5px] font-medium text-[#2E4739]">
-                  <EditableText id="exams.card.open">Open workspace</EditableText>
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={2} />
-                </div>
-              </Link>
+                  <div className="mt-4 flex items-center justify-between border-t border-[#F3EBDE] pt-3 text-[11.5px] font-medium text-[#2E4739]">
+                    <EditableText id="exams.card.open">Open workspace</EditableText>
+                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={2} />
+                  </div>
+                </Link>
+              </div>
             );
           })}
         </div>

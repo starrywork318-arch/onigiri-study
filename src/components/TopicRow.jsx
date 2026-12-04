@@ -42,6 +42,15 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, on
               )}
             </p>
           )}
+          {((topic.manual_priority && topic.manual_priority !== "none") || (topic.manual_classification && topic.manual_classification !== "auto")) && (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {topic.manual_priority === "high" && <span className="rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9px] font-medium text-rose-700">high priority</span>}
+              {topic.manual_priority === "medium" && <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-medium text-amber-700">medium priority</span>}
+              {topic.manual_priority === "low" && <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9px] font-medium text-sky-700">low priority</span>}
+              {topic.manual_classification === "must" && <span className="rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-medium text-emerald-700">always must</span>}
+              {topic.manual_classification === "optional" && <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9px] font-medium text-sky-700">always optional</span>}
+            </p>
+          )}
         </Link>
         <div className="flex items-center gap-2">
           {freq > 0 ? (
