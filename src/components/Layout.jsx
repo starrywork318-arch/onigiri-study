@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange, Pencil } from "lucide-react";
+import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange, Pencil, Gamepad2 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import DevListCallCounter from "@/components/DevListCallCounter";
 import PersonalizeButton from "@/components/PersonalizePanel";
@@ -56,6 +56,14 @@ export default function Layout({ children }) {
           </nav>
           <div className="flex items-center gap-1.5">
             <PersonalizeButton />
+            <Link
+              to="/arcade"
+              className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
+              title="Knowledge Maze arcade"
+            >
+              <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span className="hidden sm:inline">Arcade</span>
+            </Link>
             <button
               type="button"
               onClick={toggleEdit}
