@@ -1,0 +1,82 @@
+{
+  "name": "FocusSession",
+  "type": "object",
+  "properties": {
+    "duration_minutes": {
+      "type": "number",
+      "description": "Length of the focus session in minutes"
+    },
+    "interrupted": {
+      "type": "boolean",
+      "default": false,
+      "description": "True if the session ended abnormally. Only uninterrupted sessions can unlock reward milestones."
+    },
+    "reward": {
+      "type": "string",
+      "enum": [
+        "none",
+        "power_pellet",
+        "cherry",
+        "special_ghost",
+        "maze_theme"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "red",
+        "blue",
+        "green"
+      ],
+      "default": "none",
+      "description": "Reward milestone unlocked by this single uninterrupted session, or 'none' if below 120 minutes."
+    },
+    "note": {
+      "type": "string",
+      "description": "Optional short note about the session"
+    }
+  },
+  "required": [
+    "duration_minutes"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
