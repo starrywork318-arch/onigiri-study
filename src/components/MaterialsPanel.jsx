@@ -3,8 +3,10 @@ import { FileText, FolderOpen, ScrollText } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { compressImage } from "@/lib/compress";
-import { analyseMaterials } from "@/lib/study-fns";
+import { analyseMaterials, deletePastPaper } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +33,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
   const [uploading, setUploading] = useState(null); // "notes" | "past_paper"
   const [busyId, setBusyId] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
+  const [paperDelete, setPaperDelete] = useState(null);
 
   const reload = useCallback(async () => {
     if (!examId) return;
@@ -71,7 +74,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
 
   const parseMaterial = async (material) => {
     try {
-      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind } });
+      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind, materialId: material.id } });
       await base44.entities.Material.update(material.id, {
         parse_status: "parsed",
         parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
@@ -139,7 +142,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
     await base44.entities.Material.update(material.id, { parse_status: "pending", parse_note: "" });
     reload();
     try {
-      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind } });
+      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind, materialId: material.id } });
       await base44.entities.Material.update(material.id, {
         parse_status: "parsed",
         parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
@@ -165,7 +168,52 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
-  const remove = (material) => setConfirmTarget(material);
+  const remove = async (material) => {
+    if (material.kind !== "past_paper") {
+      setConfirmTarget(material);
+      return;
+    }
+    setBusyId(material.id);
+    try {
+      const counts = asList(await base44.entities.TopicPaperCount.filter({ material_id: material.id }));
+      const topics = asList(await base44.entities.Topic.filter({ exam_id: examId }));
+      const changes = [];
+      const manual = [];
+      for (const c of counts) {
+        const topic = topics.find((t) => t.id === c.topic_id);
+        if (!topic) continue;
+        if (topic.frequency_manual) {
+          manual.push(topic.title);
+          continue;
+        }
+        const oldF = Number(topic.frequency) || 0;
+        const newF = Math.max(0, oldF - (Number(c.count) || 0));
+        if (oldF !== newF) changes.push({ title: topic.title, old: oldF, new: newF });
+      }
+      setPaperDelete({ material, changes, manual });
+    } catch {
+      toast.error("Could not prepare the delete.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const doDeletePaper = async (material) => {
+    setPaperDelete(null);
+    setBusyId(material.id);
+    setMaterials((prev) => prev.filter((m) => m.id !== material.id));
+    try {
+      await deletePastPaper({ data: { materialId: material.id, examId } });
+      toast.success("Paper removed. Frequencies updated.");
+      onChanged?.();
+      reload();
+    } catch {
+      await reload();
+      toast.error("Could not remove that paper.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const doDelete = async (material) => {
     setConfirmTarget(null);
@@ -302,6 +350,51 @@ export default function MaterialsPanel({ examId, onChanged }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <Dialog open={Boolean(paperDelete)} onOpenChange={(open) => { if (!open) setPaperDelete(null); }}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Delete past paper “{paperDelete?.material.file_name}”?</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 text-[12.5px]">
+            {paperDelete?.changes.length === 0 && paperDelete?.manual.length === 0 ? (
+              <p className="text-[#6B6A60]">No topics are affected.</p>
+            ) : (
+              <>
+                {paperDelete?.changes.length > 0 && (
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">
+                      {paperDelete.changes.length} topic{paperDelete.changes.length === 1 ? "" : "s"} affected
+                    </p>
+                    <ul className="mt-1.5 max-h-52 space-y-0.5 overflow-y-auto">
+                      {paperDelete.changes.map((c) => (
+                        <li key={c.title} className="text-[#6B6A60]">
+                          <span className="text-[#1E2A24]">{c.title}:</span> {c.old} → {c.new}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {paperDelete?.manual.length > 0 && (
+                  <div>
+                    <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Manually edited (kept)</p>
+                    <p className="mt-0.5 text-[#6B6A60]">{paperDelete.manual.join(", ")}</p>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPaperDelete(null)}>Cancel</Button>
+            <Button
+              onClick={() => paperDelete && doDeletePaper(paperDelete.material)}
+              className="bg-[#2E4739] text-[#FBF7F0] hover:bg-[#243a2e]"
+            >
+              Delete paper
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }

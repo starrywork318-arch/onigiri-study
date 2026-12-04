@@ -1,0 +1,68 @@
+{
+  "name": "TopicPaperCount",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this count belongs to"
+    },
+    "topic_id": {
+      "type": "string",
+      "description": "Subtopic this count is for"
+    },
+    "material_id": {
+      "type": "string",
+      "description": "Past-paper Material this count comes from"
+    },
+    "count": {
+      "type": "number",
+      "description": "How many questions in this past paper test this subtopic"
+    }
+  },
+  "required": [
+    "exam_id",
+    "topic_id",
+    "material_id"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

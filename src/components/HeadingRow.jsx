@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Loader2, Pencil, Split, Trash2 } from "lucide-react";
 import TopicEditDialog from "@/components/TopicEditDialog";
-import { base44 } from "@/api/base44Client";
 import { subdivideTopic } from "@/lib/study-fns";
 import { toast } from "sonner";
 
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#F1EADF] disabled:opacity-50";
 
-export default function HeadingRow({ heading, children = [], expanded, onToggle, onChange }) {
+export default function HeadingRow({ heading, children = [], expanded, onToggle, onChange, onDeleteHeading }) {
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -25,24 +24,6 @@ export default function HeadingRow({ heading, children = [], expanded, onToggle,
       onChange?.();
     } catch {
       toast.error("Could not add subtopics.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async (event) => {
-    event?.stopPropagation();
-    if (!window.confirm(`Delete “${heading.title}”? Its ${total} subtopic${total === 1 ? "" : "s"} will move to Ungrouped.`)) return;
-    setBusy(true);
-    try {
-      if (children.length) {
-        await base44.entities.Topic.updateMany({ parent_id: heading.id }, { $unset: { parent_id: "" } });
-      }
-      await base44.entities.Topic.delete(heading.id);
-      toast.success("Heading deleted.");
-      onChange?.();
-    } catch {
-      toast.error("Could not delete that heading.");
     } finally {
       setBusy(false);
     }
@@ -68,7 +49,7 @@ export default function HeadingRow({ heading, children = [], expanded, onToggle,
         <div className="min-w-0 flex-1">
           <p className="truncate font-heading text-[14.5px] font-semibold text-[#1E2A24]">{heading.title}</p>
           <p className="mt-0.5 text-[11px] text-[#6B6A60]">
-            {total === 0 ? "No subtopics yet" : `${known} of ${total} can recall`} · {freq}× papers
+            {total === 0 ? "No subtopics" : `${known} of ${total} can recall`} · {freq}× papers
           </p>
         </div>
         <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
@@ -81,15 +62,16 @@ export default function HeadingRow({ heading, children = [], expanded, onToggle,
           <button
             type="button"
             title="Delete"
-            onClick={remove}
-            disabled={busy}
-            className="grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#FBE6E6] disabled:opacity-50"
+            onClick={() => onDeleteHeading?.(heading, children)}
+            className="grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#FBE6E6]"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-      {editOpen && <TopicEditDialog topic={heading} open={editOpen} onClose={() => setEditOpen(false)} onSaved={onChange} />}
+      {editOpen && (
+        <TopicEditDialog topic={heading} open={editOpen} onClose={() => setEditOpen(false)} onSaved={onChange} />
+      )}
     </>
   );
 }

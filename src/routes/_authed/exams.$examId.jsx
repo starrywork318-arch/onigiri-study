@@ -53,6 +53,75 @@ function ExamPage() {
     }
   };
 
+  const deleteTopic = async (topic) => {
+    const snapshot = { ...topic };
+    setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== topic.id) }));
+    try {
+      await base44.entities.Topic.delete(topic.id);
+    } catch {
+      toast.error("Could not delete that topic.");
+      await load();
+      return;
+    }
+    toast("Topic deleted.", {
+      duration: 8000,
+      action: { label: "Undo", onClick: () => undoDeleteTopic(snapshot) },
+    });
+  };
+
+  const undoDeleteTopic = async (snapshot) => {
+    const { id, created_date, updated_date, created_by_id, ...rest } = snapshot;
+    try {
+      const restored = await base44.entities.Topic.create(rest);
+      setState((s) => ({ ...s, topics: [...s.topics, restored] }));
+      toast.success("Topic restored.");
+    } catch {
+      toast.error("Could not restore the topic.");
+      await load();
+    }
+  };
+
+  const deleteHeading = async (heading, children) => {
+    const kids = Array.isArray(children) ? children : asList(await base44.entities.Topic.filter({ parent_id: heading.id }));
+    const snap = { heading: { ...heading }, children: kids.map((c) => ({ ...c })) };
+    const ids = new Set([heading.id, ...kids.map((c) => c.id)]);
+    setState((s) => ({ ...s, topics: s.topics.filter((t) => !ids.has(t.id)) }));
+    try {
+      if (kids.length) await base44.entities.Topic.deleteMany({ parent_id: heading.id });
+      await base44.entities.Topic.delete(heading.id);
+    } catch {
+      toast.error("Could not delete that heading.");
+      await load();
+      return;
+    }
+    toast("Group deleted.", {
+      duration: 8000,
+      action: { label: "Undo", onClick: () => undoDeleteHeading(snap) },
+    });
+  };
+
+  const undoDeleteHeading = async (snap) => {
+    const { id, created_date, updated_date, created_by_id, ...hRest } = snap.heading;
+    try {
+      const newHeading = await base44.entities.Topic.create(hRest);
+      const kids = snap.children.length
+        ? asList(
+            await base44.entities.Topic.bulkCreate(
+              snap.children.map((c) => {
+                const { id, created_date, updated_date, created_by_id, ...rest } = c;
+                return { ...rest, parent_id: newHeading.id };
+              })
+            )
+          )
+        : [];
+      setState((s) => ({ ...s, topics: [...s.topics, newHeading, ...kids] }));
+      toast.success("Group restored.");
+    } catch {
+      toast.error("Could not restore the group.");
+      await load();
+    }
+  };
+
   if (state.loading) {
     return <p className="mx-auto max-w-6xl px-5 py-12 text-[13px] text-[#8A867C]">Loading exam…</p>;
   }
@@ -157,7 +226,13 @@ function ExamPage() {
           </div>
         </div>
         <div className="mt-3">
-          <TopicTable topics={topics} schedule={schedule} onChange={load} />
+          <TopicTable
+            topics={topics}
+            schedule={schedule}
+            onChange={load}
+            onDeleteTopic={deleteTopic}
+            onDeleteHeading={deleteHeading}
+          />
         </div>
       </section>
     </div>

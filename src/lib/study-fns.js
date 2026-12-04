@@ -70,6 +70,25 @@ function topicContext(topic, exam) {
     .join("\n");
 }
 
+// Recompute every non-manual subtopic's frequency as the sum of its per-paper
+// counts across the past papers currently in the Materials panel.
+async function recalcFrequencies(base44, examId) {
+  const topics = asList(await base44.entities.Topic.filter({ exam_id: examId }));
+  const subtopics = topics.filter((t) => !t.is_heading && !t.frequency_manual);
+  if (!subtopics.length) return;
+  const counts = asList(await base44.entities.TopicPaperCount.filter({ exam_id: examId }));
+  const sumByTopic = {};
+  counts.forEach((c) => {
+    sumByTopic[c.topic_id] = (sumByTopic[c.topic_id] || 0) + (Number(c.count) || 0);
+  });
+  const updates = [];
+  for (const t of subtopics) {
+    const newF = sumByTopic[t.id] || 0;
+    if ((Number(t.frequency) || 0) !== newF) updates.push({ id: t.id, frequency: newF });
+  }
+  if (updates.length) await base44.entities.Topic.bulkUpdate(updates);
+}
+
 export const analyseMaterials = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(
@@ -77,6 +96,7 @@ export const analyseMaterials = createServerFn({ method: "POST" })
       examId: z.string().min(1),
       fileUri: z.string().min(1).max(2000),
       kind: z.enum(["notes", "past_paper"]),
+      materialId: z.string().min(1).optional(),
     })
   )
   .handler(async ({ data, context }) => {
@@ -106,6 +126,8 @@ export const analyseMaterials = createServerFn({ method: "POST" })
     let added = 0;
     let updated = 0;
     const freshSubs = [];
+    const paperCounts = []; // { topic_id, count }
+    const pendingNew = [];  // { title, count }
 
     for (const group of groups) {
       const headingTitle = String(group?.heading || "").trim().slice(0, 180);
@@ -134,11 +156,11 @@ export const analyseMaterials = createServerFn({ method: "POST" })
 
         if (match) {
           const patch = {};
-          if (data.kind === "past_paper") patch.frequency = (Number(match.frequency) || 0) + appearances;
           if (!match.summary && item.summary) patch.summary = String(item.summary).slice(0, 1200);
           if (!match.parent_id) patch.parent_id = heading.id;
           if (Object.keys(patch).length) await base44.entities.Topic.update(match.id, patch);
           updated += 1;
+          if (data.kind === "past_paper" && data.materialId) paperCounts.push({ topic_id: match.id, count: appearances });
           continue;
         }
 
@@ -147,17 +169,39 @@ export const analyseMaterials = createServerFn({ method: "POST" })
           title: title.slice(0, 180),
           summary: String(item.summary || "").slice(0, 1200),
           key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
-          frequency: data.kind === "past_paper" ? appearances : 0,
+          frequency: 0,
           source: data.kind,
           familiarity: "never",
           verification_method: "none",
           parent_id: heading.id,
         });
+        if (data.kind === "past_paper" && data.materialId) pendingNew.push({ title: key, count: appearances });
         added += 1;
       }
     }
 
-    if (freshSubs.length) await base44.entities.Topic.bulkCreate(freshSubs);
+    const createdSubs = freshSubs.length ? asList(await base44.entities.Topic.bulkCreate(freshSubs)) : [];
+    if (pendingNew.length) {
+      const byFresh = new Map(createdSubs.map((s) => [String(s.title).trim().toLowerCase(), s]));
+      for (const p of pendingNew) {
+        const c = byFresh.get(p.title);
+        if (c) paperCounts.push({ topic_id: c.id, count: p.count });
+      }
+    }
+
+    if (data.kind === "past_paper" && data.materialId && paperCounts.length) {
+      await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
+      await base44.entities.TopicPaperCount.bulkCreate(
+        paperCounts.map((p) => ({
+          exam_id: data.examId,
+          topic_id: p.topic_id,
+          material_id: data.materialId,
+          count: p.count,
+        }))
+      );
+    }
+    if (data.kind === "past_paper") await recalcFrequencies(base44, data.examId);
+
     await base44.entities.Exam.update(
       data.examId,
       data.kind === "notes" ? { notes_uri: data.fileUri } : { past_paper_uri: data.fileUri }
@@ -502,4 +546,15 @@ export const subdivideTopic = createServerFn({ method: "POST" })
     await base44.entities.Topic.bulkCreate(children);
     if (!isHeading) await base44.entities.Topic.delete(topic.id);
     return { added: children.length };
+  });
+
+export const deletePastPaper = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ materialId: z.string().min(1), examId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    await base44.entities.Material.delete(data.materialId);
+    await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
+    await recalcFrequencies(base44, data.examId);
+    return { ok: true };
   });

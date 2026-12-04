@@ -34,6 +34,11 @@
       "type": "number",
       "description": "How many times the topic appeared across past papers"
     },
+    "frequency_manual": {
+      "type": "boolean",
+      "default": false,
+      "description": "True if the user manually edited the frequency; recalculation keeps the value"
+    },
     "source": {
       "type": "string",
       "enum": [

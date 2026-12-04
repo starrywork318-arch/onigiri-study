@@ -46,6 +46,10 @@ export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
           .filter(Boolean)
           .slice(0, 8),
         frequency: Math.max(0, Math.round(Number(form.frequency) || 0)),
+        frequency_manual:
+          Math.max(0, Math.round(Number(form.frequency) || 0)) !== (Number(topic.frequency) || 0)
+            ? true
+            : Boolean(topic.frequency_manual),
         familiarity: form.familiarity,
         last_revised_date: form.last_revised_date || undefined,
       });

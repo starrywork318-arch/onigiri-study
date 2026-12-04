@@ -3,14 +3,13 @@ import { Link } from "@tanstack/react-router";
 import { Loader2, Pencil, Split, Trash2 } from "lucide-react";
 import FamiliarityBadge from "@/components/FamiliarityBadge";
 import TopicEditDialog from "@/components/TopicEditDialog";
-import { base44 } from "@/api/base44Client";
 import { subdivideTopic } from "@/lib/study-fns";
 import { toast } from "sonner";
 
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#F1EADF] disabled:opacity-50";
 
-export default function TopicRow({ topic, maxFrequency, nextReview, onChange, indent }) {
+export default function TopicRow({ topic, maxFrequency, nextReview, onChange, onDelete, indent }) {
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -27,19 +26,7 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, in
     }
   };
 
-  const remove = async () => {
-    if (!window.confirm(`Delete “${topic.title}”? This can't be undone.`)) return;
-    setBusy(true);
-    try {
-      await base44.entities.Topic.delete(topic.id);
-      toast.success("Topic deleted.");
-      onChange?.();
-    } catch {
-      toast.error("Could not delete that topic.");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const freq = Number(topic.frequency) || 0;
 
   return (
     <>
@@ -49,13 +36,22 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, in
           {topic.summary && <p className="mt-0.5 line-clamp-1 text-[11px] text-[#8A867C]">{topic.summary}</p>}
         </Link>
         <div className="flex items-center gap-2">
-          <div className="h-1 w-14 overflow-hidden rounded-full bg-[#F1EADF]">
-            <div
-              className="h-full rounded-full bg-[#E2705A]"
-              style={{ width: `${Math.min(100, ((Number(topic.frequency) || 0) / Math.max(1, maxFrequency)) * 100)}%` }}
-            />
-          </div>
-          <span className="font-mono text-[11px] text-[#6B6A60]">{topic.frequency || 0}×</span>
+          {freq > 0 ? (
+            <>
+              <div className="h-1 w-14 overflow-hidden rounded-full bg-[#F1EADF]">
+                <div
+                  className="h-full rounded-full bg-[#E2705A]"
+                  style={{ width: `${Math.min(100, (freq / Math.max(1, maxFrequency)) * 100)}%` }}
+                />
+              </div>
+              <span className="font-mono text-[11px] text-[#6B6A60]">{freq}×</span>
+              {topic.frequency_manual && (
+                <span className="rounded-full border border-[#E2D8C7] px-1.5 py-0.5 text-[9px] text-[#8A867C]">manual</span>
+              )}
+            </>
+          ) : (
+            <span className="text-[10px] text-[#A9A296]">not in any paper</span>
+          )}
         </div>
         <div>
           <FamiliarityBadge level={topic.familiarity} />
@@ -71,9 +67,8 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, in
           <button
             type="button"
             title="Delete"
-            onClick={remove}
-            disabled={busy}
-            className="grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#FBE6E6] disabled:opacity-50"
+            onClick={() => onDelete?.(topic)}
+            className="grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#FBE6E6]"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
