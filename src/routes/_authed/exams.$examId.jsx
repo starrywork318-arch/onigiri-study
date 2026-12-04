@@ -1,0 +1,164 @@
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, Plus } from "lucide-react";
+import { base44 } from "@/api/base44Client";
+import { asList } from "@/lib/list";
+import { buildSchedule, daysUntil, formatLongDate } from "@/lib/scheduler";
+import UploadMaterials from "@/components/UploadMaterials";
+import ScheduleStrip from "@/components/ScheduleStrip";
+import TopicTable from "@/components/TopicTable";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/_authed/exams/$examId")({
+  component: ExamPage,
+});
+
+function ExamPage() {
+  const { examId } = Route.useParams();
+  const [state, setState] = useState({ loading: true, exam: null, topics: [] });
+  const [newTopic, setNewTopic] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    const [exam, topics] = await Promise.all([
+      base44.entities.Exam.get(examId),
+      base44.entities.Topic.filter({ exam_id: examId }),
+    ]);
+    setState({ loading: false, exam, topics: asList(topics) });
+  }, [examId]);
+
+  useEffect(() => {
+    load().catch(() => setState({ loading: false, exam: null, topics: [] }));
+  }, [load]);
+
+  const addTopic = async () => {
+    const title = newTopic.trim();
+    if (!title) return;
+    setSaving(true);
+    try {
+      await base44.entities.Topic.create({
+        exam_id: examId,
+        title,
+        frequency: 0,
+        source: "manual",
+        familiarity: "never",
+        verification_method: "none",
+      });
+      setNewTopic("");
+      await load();
+    } catch (error) {
+      toast.error("Could not add that topic.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (state.loading) {
+    return <p className="mx-auto max-w-6xl px-5 py-12 text-[13px] text-[#8A867C]">Loading exam…</p>;
+  }
+
+  if (!state.exam) {
+    return (
+      <div className="mx-auto max-w-6xl px-5 py-16 text-center">
+        <p className="text-[13px] text-[#8A867C]">That exam is no longer available.</p>
+        <Link to="/exams" className="mt-3 inline-block text-[13px] font-semibold text-[#2E4739] underline">
+          Back to exams
+        </Link>
+      </div>
+    );
+  }
+
+  const { exam, topics } = state;
+  const schedule = buildSchedule(topics, exam.exam_date);
+  const left = daysUntil(exam.exam_date);
+  const covered = topics.filter((topic) => topic.familiarity !== "never").length;
+  const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
+      <Link to="/exams" className="inline-flex items-center gap-1.5 text-[11.5px] text-[#8A867C] hover:text-[#2E4739]">
+        <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} />
+        All exams
+      </Link>
+
+      <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">
+            {[exam.course_code, exam.semester].filter(Boolean).join(" · ") || "Exam"}
+          </p>
+          <h1 className="mt-2 font-heading text-[32px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[40px]">
+            {exam.name}
+          </h1>
+          <p className="mt-2 text-[13px] text-[#6B6A60]">
+            {formatLongDate(exam.exam_date)}
+            {exam.exam_time ? ` · ${exam.exam_time}` : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-5 rounded-2xl border border-[#E2D8C7] bg-white px-5 py-3">
+          <div>
+            <p className="font-heading text-[24px] font-semibold leading-none text-[#E2705A]">
+              {left >= 0 ? left : 0}
+            </p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">days left</p>
+          </div>
+          <div className="h-8 w-px bg-[#EFE7D9]" />
+          <div>
+            <p className="font-heading text-[24px] font-semibold leading-none text-[#1E2A24]">{covered}</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">of {topics.length} started</p>
+          </div>
+          <div className="h-8 w-px bg-[#EFE7D9]" />
+          <div>
+            <p className="font-heading text-[24px] font-semibold leading-none text-[#1E2A24]">{teachable}</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">teachable</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-7">
+        <UploadMaterials examId={examId} onDone={load} />
+      </div>
+
+      <section className="mt-7">
+        <div className="flex items-baseline justify-between">
+          <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">Next 14 days</h2>
+          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">
+            spaced to exam day
+          </span>
+        </div>
+        <div className="mt-3">
+          <ScheduleStrip days={schedule.slice(0, 14)} />
+        </div>
+      </section>
+
+      <section className="mt-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
+            Topics <span className="text-[#B9AE9B]">({topics.length})</span>
+          </h2>
+          <div className="flex w-full max-w-sm items-center gap-2">
+            <input
+              value={newTopic}
+              onChange={(event) => setNewTopic(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") addTopic();
+              }}
+              placeholder="Add a topic yourself…"
+              className="min-w-0 flex-1 rounded-full border border-[#E2D8C7] bg-white px-3.5 py-2 text-[12px] outline-none focus:border-[#2E4739]"
+            />
+            <button
+              type="button"
+              onClick={addTopic}
+              disabled={saving || !newTopic.trim()}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#2E4739] text-[#FBF7F0] disabled:opacity-40"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+          </div>
+        </div>
+        <div className="mt-3">
+          <TopicTable topics={topics} schedule={schedule} />
+        </div>
+      </section>
+    </div>
+  );
+}

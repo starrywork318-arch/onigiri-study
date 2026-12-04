@@ -1,0 +1,80 @@
+{
+  "name": "Exam",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Course or exam name, e.g. Cardiorespiratory Medicine"
+    },
+    "course_code": {
+      "type": "string",
+      "description": "University course code, e.g. MED 301"
+    },
+    "semester": {
+      "type": "string",
+      "description": "Term, e.g. Year 3 \u00b7 Semester 1"
+    },
+    "exam_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Date of the exam (YYYY-MM-DD)"
+    },
+    "exam_time": {
+      "type": "string",
+      "description": "Start time of the exam, e.g. 09:00"
+    },
+    "notes_uri": {
+      "type": "string",
+      "description": "Private storage uri of the uploaded notes"
+    },
+    "past_paper_uri": {
+      "type": "string",
+      "description": "Private storage uri of the uploaded past paper"
+    }
+  },
+  "required": [
+    "name",
+    "exam_date"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

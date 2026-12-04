@@ -1,0 +1,134 @@
+{
+  "name": "Topic",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this topic belongs to"
+    },
+    "title": {
+      "type": "string",
+      "description": "Short examinable topic title"
+    },
+    "summary": {
+      "type": "string",
+      "description": "Key facts, terms and mechanisms to test"
+    },
+    "key_terms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Important terms for this topic"
+    },
+    "frequency": {
+      "type": "number",
+      "description": "How many times the topic appeared across past papers"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "notes",
+        "past_paper",
+        "manual"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "gray"
+      ],
+      "default": "manual"
+    },
+    "familiarity": {
+      "type": "string",
+      "enum": [
+        "never",
+        "skimmed",
+        "recall",
+        "teach"
+      ],
+      "enumColors": [
+        "red",
+        "yellow",
+        "blue",
+        "green"
+      ],
+      "default": "never"
+    },
+    "last_revised_date": {
+      "type": "string",
+      "format": "date",
+      "description": "When the student last revised this topic"
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the familiarity level was last verified"
+    },
+    "verification_method": {
+      "type": "string",
+      "enum": [
+        "none",
+        "teach",
+        "recall",
+        "skim"
+      ],
+      "enumColors": [
+        "gray",
+        "green",
+        "blue",
+        "yellow"
+      ],
+      "default": "none"
+    },
+    "recall_score": {
+      "type": "number",
+      "description": "Best score out of 40 on the recall quiz"
+    }
+  },
+  "required": [
+    "exam_id",
+    "title"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

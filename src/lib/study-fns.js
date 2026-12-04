@@ -1,0 +1,312 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { requireUser } from "@/lib/auth-middleware";
+import { asList } from "@/lib/list";
+
+const TOPIC_SCHEMA = {
+  type: "object",
+  properties: {
+    topics: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          summary: { type: "string" },
+          key_terms: { type: "array", items: { type: "string" } },
+          appearances: { type: "number" },
+        },
+        required: ["title"],
+      },
+    },
+  },
+  required: ["topics"],
+};
+
+function examLabel(exam) {
+  return [exam?.course_code, exam?.name].filter(Boolean).join(" · ");
+}
+
+function topicContext(topic, exam) {
+  return [
+    `Course: ${examLabel(exam)}`,
+    `Topic: ${topic.title}`,
+    topic.summary ? `Core content: ${topic.summary}` : "",
+    topic.key_terms?.length ? `Key terms: ${topic.key_terms.join(", ")}` : "",
+    `Appeared in ${topic.frequency || 0} past-paper question(s).`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+export const analyseMaterials = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      examId: z.string().min(1),
+      fileUri: z.string().min(1).max(2000),
+      kind: z.enum(["notes", "past_paper"]),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const exam = await base44.entities.Exam.get(data.examId);
+
+    const prompt =
+      data.kind === "notes"
+        ? `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nRead the attached notes and extract every distinct examinable topic.\nRules:\n- 8 to 30 topics, each a short title a student would recognise (max 9 words).\n- Merge overlapping or duplicated material into a single topic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms taken from the notes.\n- "appearances": 0 for every topic (notes are not a past paper).\n- Only include content actually present in the notes.`
+        : `You analyse past exam papers for a university student building a study plan.\nCourse: ${examLabel(exam)}.\nRead the attached past paper and identify every topic or question theme it tests.\nRules:\n- Each topic gets a short title a student would recognise (max 9 words).\n- Merge near-duplicate question themes into a single topic.\n- "summary": 1-2 sentences on what the paper asked about that topic.\n- "key_terms": up to 5 precise terms the paper used.\n- "appearances": the number of separate questions or sub-questions in this paper testing that topic (1 if it appears once).\n- Cover the whole paper.`;
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      file_urls: [data.fileUri],
+      response_json_schema: TOPIC_SCHEMA,
+    });
+
+    const extracted = Array.isArray(result?.topics) ? result.topics : [];
+    const existing = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
+    const byTitle = new Map(existing.map((topic) => [String(topic.title).trim().toLowerCase(), topic]));
+
+    const fresh = [];
+    let updated = 0;
+
+    for (const item of extracted) {
+      const title = String(item?.title || "").trim();
+      if (!title) continue;
+      const key = title.toLowerCase();
+      const appearances = Math.max(0, Math.round(Number(item.appearances) || 0));
+      const match = byTitle.get(key);
+
+      if (match) {
+        const patch = {};
+        if (data.kind === "past_paper") patch.frequency = (Number(match.frequency) || 0) + appearances;
+        if (!match.summary && item.summary) patch.summary = String(item.summary).slice(0, 1200);
+        if (Object.keys(patch).length) await base44.entities.Topic.update(match.id, patch);
+        updated += 1;
+        continue;
+      }
+
+      fresh.push({
+        exam_id: data.examId,
+        title: title.slice(0, 180),
+        summary: String(item.summary || "").slice(0, 1200),
+        key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
+        frequency: data.kind === "past_paper" ? appearances : 0,
+        source: data.kind,
+        familiarity: "never",
+        verification_method: "none",
+      });
+    }
+
+    if (fresh.length) await base44.entities.Topic.bulkCreate(fresh);
+    await base44.entities.Exam.update(
+      data.examId,
+      data.kind === "notes" ? { notes_uri: data.fileUri } : { past_paper_uri: data.fileUri }
+    );
+
+    return { added: fresh.length, updated };
+  });
+
+export const generateRecallQuiz = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ topicId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const exam = await base44.entities.Exam.get(topic.exam_id);
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `${topicContext(topic, exam)}\n\nWrite exactly 40 short-answer recall questions for this topic, in the style of a university written paper: precise, term-heavy, no multiple choice.\nRules:\n- Mix definitions, mechanisms, applied clinical/experimental reasoning and comparisons.\n- Each question tests one fact or concept and is answerable in under 25 words.\n- Number them 1 to 40 in "id".\n- "answer": the model answer, max 20 words.\n- Spread difficulty; no duplicate questions.`,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          questions: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "number" },
+                question: { type: "string" },
+                answer: { type: "string" },
+              },
+              required: ["id", "question", "answer"],
+            },
+          },
+        },
+        required: ["questions"],
+      },
+    });
+
+    const questions = (Array.isArray(result?.questions) ? result.questions : [])
+      .slice(0, 40)
+      .map((item, index) => ({
+        id: index + 1,
+        question: String(item.question || "").slice(0, 500),
+        answer: String(item.answer || "").slice(0, 400),
+      }));
+
+    return { questions, topicTitle: topic.title };
+  });
+
+export const gradeRecallQuiz = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      topicId: z.string().min(1),
+      questions: z.array(z.object({ id: z.number(), question: z.string(), answer: z.string() })).min(1).max(40),
+      answers: z.array(z.string().max(2000)).min(1).max(40),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const exam = await base44.entities.Exam.get(topic.exam_id);
+
+    const pairs = data.questions.map((question, index) => ({
+      id: question.id,
+      question: question.question,
+      model_answer: question.answer,
+      student_answer: data.answers[index] || "",
+    }));
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `${topicContext(topic, exam)}\n\nGrade the student's short answers. Mark an answer correct only if it contains the required fact or an unambiguous equivalent; ignore spelling slips and extra detail. An empty answer is incorrect.\n\n${JSON.stringify(pairs)}`,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          results: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "number" },
+                correct: { type: "boolean" },
+                note: { type: "string" },
+              },
+              required: ["id", "correct"],
+            },
+          },
+        },
+        required: ["results"],
+      },
+    });
+
+    const results = Array.isArray(result?.results) ? result.results : [];
+    const score = results.filter((item) => item.correct).length;
+    const total = data.questions.length;
+    const passed = total > 0 && score / total >= 0.7;
+
+    await base44.entities.QuizAttempt.create({
+      exam_id: topic.exam_id,
+      topic_id: topic.id,
+      topic_title: topic.title,
+      questions: data.questions,
+      answers: data.answers,
+      score,
+      total,
+      passed,
+    });
+
+    if (passed) {
+      const nextLevel = topic.familiarity === "teach" ? "teach" : "recall";
+      await base44.entities.Topic.update(topic.id, {
+        familiarity: nextLevel,
+        verification_method: "recall",
+        verified_at: new Date().toISOString(),
+        recall_score: Math.max(Number(topic.recall_score) || 0, score),
+      });
+    }
+
+    return { score, total, passed, results };
+  });
+
+export const teachTurn = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      topicId: z.string().min(1),
+      messages: z
+        .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) }))
+        .max(30),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const exam = await base44.entities.Exam.get(topic.exam_id);
+
+    const transcript = data.messages
+      .map((message) => `${message.role === "user" ? "Student" : "You"}: ${message.content}`)
+      .join("\n");
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `You are a first-year university student who has NOT studied this topic. The student is teaching it to you so you can check their understanding.\n\n${topicContext(topic, exam)}\n\nRules:\n- Stay in character as a curious, slightly confused learner.\n- Reply in 1-2 short sentences and end with exactly one specific question about the content just explained.\n- Never lecture, never correct them with facts they have not mentioned, never give the answer away.\n- If they have not explained anything yet, ask them to explain the topic from the start.\n\nConversation so far:\n${transcript || "(nothing yet)"}\n\nYour reply:`,
+    });
+
+    return { reply: String(result || "").trim() };
+  });
+
+export const evaluateTeach = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      topicId: z.string().min(1),
+      messages: z
+        .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) }))
+        .min(2)
+        .max(30),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const exam = await base44.entities.Exam.get(topic.exam_id);
+
+    const transcript = data.messages
+      .map((message) => `${message.role === "user" ? "Student" : "Learner"}: ${message.content}`)
+      .join("\n");
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt: `Judge whether a university student can teach this topic well enough to be considered "familiar enough to teach".\n\n${topicContext(topic, exam)}\n\nTranscript of the student explaining it to a learner:\n${transcript}\n\nPass only if the explanation is accurate, covers the core mechanisms and terminology, and would let a peer answer an exam question on it. Be strict but fair.\n"score" is 0-100. "strengths" and "gaps" are 1-3 short bullets each. "verdict" is 1-2 sentences addressed to the student.`,
+      response_json_schema: {
+        type: "object",
+        properties: {
+          passed: { type: "boolean" },
+          score: { type: "number" },
+          strengths: { type: "array", items: { type: "string" } },
+          gaps: { type: "array", items: { type: "string" } },
+          verdict: { type: "string" },
+        },
+        required: ["passed", "score", "verdict"],
+      },
+    });
+
+    const passed = Boolean(result?.passed);
+    const score = Math.max(0, Math.min(100, Math.round(Number(result?.score) || 0)));
+
+    await base44.entities.TeachSession.create({
+      exam_id: topic.exam_id,
+      topic_id: topic.id,
+      topic_title: topic.title,
+      messages: data.messages,
+      passed,
+      score,
+      verdict: String(result?.verdict || "").slice(0, 800),
+    });
+
+    if (passed) {
+      await base44.entities.Topic.update(topic.id, {
+        familiarity: "teach",
+        verification_method: "teach",
+        verified_at: new Date().toISOString(),
+      });
+    }
+
+    return {
+      passed,
+      score,
+      verdict: String(result?.verdict || ""),
+      strengths: Array.isArray(result?.strengths) ? result.strengths.slice(0, 3) : [],
+      gaps: Array.isArray(result?.gaps) ? result.gaps.slice(0, 3) : [],
+    };
+  });
