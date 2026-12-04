@@ -61,6 +61,19 @@
       "type": "string",
       "description": "SHA-256 hash of the file content, for duplicate detection"
     },
+    "origin": {
+      "type": "string",
+      "enum": [
+        "upload",
+        "drive"
+      ],
+      "enumColors": [
+        "gray",
+        "blue"
+      ],
+      "default": "upload",
+      "description": "Where the file came from: a direct browser upload or a Google Drive import"
+    },
     "parse_status": {
       "type": "string",
       "enum": [

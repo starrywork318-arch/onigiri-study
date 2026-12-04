@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Loader2, Sparkles, Upload } from "lucide-react";
+import { HardDrive, Loader2, Sparkles, Upload } from "lucide-react";
 import MaterialRow from "@/components/MaterialRow";
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg";
@@ -12,6 +12,7 @@ export default function ExtractionSourcesSection({
   busyId,
   dupHashes,
   onUpload,
+  onPickDrive,
   onView,
   onReparse,
   onRemove,
@@ -40,15 +41,26 @@ export default function ExtractionSourcesSection({
             event.target.value = "";
           }}
         />
-        <button
-          type="button"
-          onClick={() => ref.current?.click()}
-          disabled={uploading}
-          className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6] disabled:opacity-60"
-        >
-          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" strokeWidth={1.9} />}
-          {uploading ? "Working…" : "Add files"}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => ref.current?.click()}
+            disabled={uploading}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6] disabled:opacity-60"
+          >
+            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" strokeWidth={1.9} />}
+            {uploading ? "Working…" : "Add files"}
+          </button>
+          <button
+            type="button"
+            onClick={onPickDrive}
+            disabled={uploading}
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6] disabled:opacity-60"
+          >
+            <HardDrive className="h-3.5 w-3.5" strokeWidth={1.9} />
+            Drive
+          </button>
+        </div>
       </div>
 
       {!hasBaseline && (

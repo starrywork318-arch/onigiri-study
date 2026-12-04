@@ -1056,3 +1056,127 @@ export const getOverloadState = createServerFn({ method: "POST" })
     const itemsWithTopic = items.map((it) => ({ ...it, topic: topicById.get(it.topic_id) }));
     return computeOverload(exams, itemsWithTopic, settings, today);
   });
+
+// --- Google Drive import (shared connector, read-only) ----------------------
+// The builder's Drive is connected once via the googledrive shared connector.
+// Files are fetched server-side, so the browser upload size limit is bypassed;
+// a higher server-side cap still applies and is reported when a file exceeds it.
+const DRIVE_MAX_BYTES = 100 * 1024 * 1024;
+
+export const listDriveFiles = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({ query: z.string().max(200).optional(), pageToken: z.string().max(2000).optional() }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const { accessToken } = await base44.asServiceRole.connectors.getConnection("googledrive");
+    const params = new URLSearchParams({
+      pageSize: "80",
+      orderBy: "modifiedTime desc",
+      fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
+      q: "trashed=false",
+    });
+    if (data?.query) {
+      const q = String(data.query).slice(0, 200).replace(/'/g, "\\'");
+      params.set("q", `trashed=false and name contains '${q}'`);
+    }
+    if (data?.pageToken) params.set("pageToken", data.pageToken);
+    const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) throw new Error(`Google Drive ${res.status}`);
+    const json = await res.json();
+    return {
+      files: (json.files || []).map((f) => ({
+        id: f.id,
+        name: f.name,
+        mimeType: f.mimeType || "",
+        size: Number(f.size) || 0,
+        modifiedTime: f.modifiedTime || "",
+      })),
+      nextPageToken: json.nextPageToken || null,
+    };
+  });
+
+export const importDriveFiles = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      examId: z.string().min(1),
+      kind: z.enum(["notes", "past_paper"]),
+      isSource: z.boolean().optional(),
+      tier: z.enum(["baseline", "additional"]).optional(),
+      items: z
+        .array(
+          z.object({
+            fileId: z.string().min(1),
+            name: z.string().max(300),
+            size: z.number().optional(),
+            mimeType: z.string().max(200).optional(),
+          })
+        )
+        .min(1)
+        .max(20),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const { accessToken } = await base44.asServiceRole.connectors.getConnection("googledrive");
+    const imported = [];
+    const skipped = [];
+    for (const item of data.items) {
+      if (item.size && item.size > DRIVE_MAX_BYTES) {
+        skipped.push({ name: item.name, reason: `over ${Math.round(DRIVE_MAX_BYTES / 1048576)}MB` });
+        continue;
+      }
+      let buf;
+      try {
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?alt=media`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok) {
+          skipped.push({ name: item.name, reason: `download failed (${res.status})` });
+          continue;
+        }
+        buf = await res.arrayBuffer();
+      } catch {
+        skipped.push({ name: item.name, reason: "download failed" });
+        continue;
+      }
+      let hash;
+      try {
+        const digest = await crypto.subtle.digest("SHA-256", buf);
+        hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+      } catch {
+        skipped.push({ name: item.name, reason: "could not hash" });
+        continue;
+      }
+      const dup = asList(await base44.entities.Material.filter({ exam_id: data.examId, content_hash: hash }));
+      if (dup.length) {
+        skipped.push({ name: item.name, reason: "duplicate" });
+        continue;
+      }
+      let file_uri;
+      try {
+        const file = new File([buf], item.name, { type: item.mimeType || "application/octet-stream" });
+        const up = await base44.asServiceRole.integrations.Core.UploadPrivateFile({ file });
+        file_uri = up.file_uri;
+      } catch {
+        skipped.push({ name: item.name, reason: "could not store" });
+        continue;
+      }
+      const material = await base44.entities.Material.create({
+        exam_id: data.examId,
+        kind: data.kind,
+        file_uri,
+        file_name: item.name,
+        file_type: item.mimeType || "",
+        size: buf.byteLength,
+        content_hash: hash,
+        parse_status: "pending",
+        origin: "drive",
+        ...(data.isSource ? { is_source: true, source_tier: data.tier || "additional" } : {}),
+      });
+      imported.push({ materialId: material.id, file_name: item.name });
+    }
+    return { imported, skipped, limitMB: Math.round(DRIVE_MAX_BYTES / 1048576) };
+  });

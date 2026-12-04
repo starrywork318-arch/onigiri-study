@@ -43,6 +43,11 @@ export default function MaterialRow({ material, busy, dupHashes, onView, onRepar
               {material.source_tier === "baseline" ? "Baseline" : "Additional"}
             </span>
           )}
+          {material.origin === "drive" && (
+            <span className="shrink-0 rounded-full border border-[#3A6A8C]/30 bg-[#EAF1F5] px-1.5 py-0.5 text-[9px] font-medium text-[#3A6A8C]">
+              Drive
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-[10.5px] text-[#8A867C]">
           {material.file_type || "file"} · {formatBytes(material.size)} · {uploaded}

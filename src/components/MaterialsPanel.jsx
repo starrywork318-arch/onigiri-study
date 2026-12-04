@@ -13,6 +13,7 @@ import {
   markBaseline,
   removeSourceFile,
   deletePastPaper,
+  importDriveFiles,
 } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -33,6 +34,7 @@ import InstructionsPanel from "@/components/InstructionsPanel";
 import SuggestionReview from "@/components/SuggestionReview";
 import UnmatchedQuestions from "@/components/UnmatchedQuestions";
 import BaselinePrompt from "@/components/BaselinePrompt";
+import DrivePicker from "@/components/DrivePicker";
 import { toast } from "sonner";
 
 async function sha256(file) {
@@ -64,6 +66,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [paperDelete, setPaperDelete] = useState(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [baselineOpen, setBaselineOpen] = useState(false);
+  const [drivePicker, setDrivePicker] = useState(null);
 
   const reload = invalidate;
 
@@ -230,6 +233,36 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const handleUpload = (kind, fileList) => {
     if (kind === "notes") uploadNotes(fileList);
     else if (kind === "past_paper") uploadPapers(fileList);
+  };
+
+  const importFromDrive = async (items) => {
+    if (!drivePicker || !items.length) return;
+    const { kind, isSource, tier } = drivePicker;
+    setUploading(isSource ? "source" : kind);
+    try {
+      const res = await importDriveFiles({ data: { examId, kind, isSource, tier, items } });
+      for (const imp of res.imported) {
+        const stub = { id: imp.materialId, file_name: imp.file_name };
+        if (isSource) await runSourceParse(stub, tier);
+        else if (kind === "past_paper") await runPaperParse(stub);
+        else {
+          await base44.entities.Material.update(imp.materialId, { parse_status: "parsed", parse_note: "Stored — not a topic source" });
+          await reload();
+        }
+      }
+      await reload();
+      if (res.imported.length) toast.success(`${res.imported.length} file${res.imported.length === 1 ? "" : "s"} imported from Drive.`);
+      const dup = res.skipped.filter((s) => s.reason === "duplicate");
+      const over = res.skipped.filter((s) => /over/.test(s.reason));
+      const other = res.skipped.filter((s) => s.reason !== "duplicate" && !/over/.test(s.reason));
+      if (dup.length) toast(`${dup.length} duplicate${dup.length === 1 ? "" : "s"} skipped`, { description: `${dup.map((s) => s.name).join(", ")} (already uploaded)` });
+      if (over.length) toast.error(`${over.length} file${over.length === 1 ? "" : "s"} over the ${res.limitMB}MB Drive limit`, { description: over.map((s) => s.name).join(", ") });
+      if (other.length) toast.error(`${other.length} file${other.length === 1 ? "" : "s"} couldn't be imported`, { description: other.map((s) => `${s.name}: ${s.reason}`).join(", ") });
+    } catch {
+      toast.error("Drive import failed.");
+    } finally {
+      setUploading(null);
+    }
   };
 
   const reparse = async (material) => {
@@ -468,6 +501,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={uploadSources}
+                  onPickDrive={() => setDrivePicker({ kind: "notes", isSource: true, tier: baselineFiles.length === 0 ? "baseline" : "additional" })}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -483,6 +517,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={handleUpload}
+                  onPickDrive={() => setDrivePicker({ kind: "notes", isSource: false })}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -498,6 +533,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={handleUpload}
+                  onPickDrive={() => setDrivePicker({ kind: "past_paper", isSource: false })}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -541,6 +577,8 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
       />
 
       <BaselinePrompt open={baselineOpen} onOpenChange={setBaselineOpen} files={candidateBaseline} onMark={onMarkBaseline} />
+
+      <DrivePicker open={!!drivePicker} onClose={() => setDrivePicker(null)} onImport={importFromDrive} />
 
       <AlertDialog open={Boolean(confirmTarget)} onOpenChange={(o) => { if (!o) setConfirmTarget(null); }}>
         <AlertDialogContent>
