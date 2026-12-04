@@ -5,6 +5,7 @@ import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useStudyData } from "@/lib/study-cache";
 import ExamDialog from "@/components/ExamDialog";
 import ImportSchedule from "@/components/ImportSchedule";
+import EditableText from "@/components/EditableText";
 
 export const Route = createFileRoute("/_authed/exams/")({
   component: ExamsPage,
@@ -26,12 +27,14 @@ function ExamsPage() {
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">Your exams</p>
+          <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">
+            <EditableText id="exams.eyebrow">Your exams</EditableText>
+          </p>
           <h1 className="mt-2 font-heading text-[34px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[42px]">
-            Every paper, one plan
+            <EditableText id="exams.title">Every paper, one plan</EditableText>
           </h1>
           <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-[#6B6A60]">
-            Each exam holds its own topics, past-paper weights and daily schedule.
+            <EditableText id="exams.desc">Each exam holds its own topics, past-paper weights and daily schedule.</EditableText>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -64,10 +67,11 @@ function ExamsPage() {
       ) : exams.length === 0 ? (
         <div className="mt-10 rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
           <GraduationCap className="mx-auto h-7 w-7 text-[#C4BAAB]" strokeWidth={1.6} />
-          <h2 className="mt-3 font-heading text-[22px] font-semibold text-[#1E2A24]">Start with your next exam</h2>
+          <h2 className="mt-3 font-heading text-[22px] font-semibold text-[#1E2A24]">
+            <EditableText id="exams.empty.title">Start with your next exam</EditableText>
+          </h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-[#6B6A60]">
-            Add the date, then upload your notes and a past paper. We build the topic list, weight it by how often
-            it is examined, and space it out until the exam.
+            <EditableText id="exams.empty.desc">Add the date, then upload your notes and a past paper. We build the topic list, weight it by how often it is examined, and space it out until the exam.</EditableText>
           </p>
           <div className="mt-5 flex justify-center">
             <ExamDialog />
@@ -118,7 +122,7 @@ function ExamsPage() {
                   </div>
                 </div>
                 <div className="mt-4 flex items-center justify-between border-t border-[#F3EBDE] pt-3 text-[11.5px] font-medium text-[#2E4739]">
-                  Open workspace
+                  <EditableText id="exams.card.open">Open workspace</EditableText>
                   <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={2} />
                 </div>
               </Link>

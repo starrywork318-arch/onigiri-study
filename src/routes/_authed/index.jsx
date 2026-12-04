@@ -7,6 +7,7 @@ import ExamFilter from "@/components/ExamFilter";
 import DevTodayControl from "@/components/DevTodayControl";
 import ExamDialog from "@/components/ExamDialog";
 import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
+import EditableText from "@/components/EditableText";
 import { useLabels } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/")({
@@ -51,18 +52,17 @@ function TodayPage() {
         <div>
           <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">{formatLongDate(today)}</p>
           <h1 className="mt-2 font-heading text-[34px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[44px]">
-            Today’s study block
+            <EditableText id="today.title">Today’s study block</EditableText>
           </h1>
           <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-[#6B6A60]">
-            One combined day across every upcoming paper — re-verify first, then must-study by how near the exam is
-            and how often the topic is examined. Mark items done as you finish them.
+            <EditableText id="today.desc">One combined day across every upcoming paper — re-verify first, then must-study by how near the exam is and how often the topic is examined. Mark items done as you finish them.</EditableText>
           </p>
         </div>
         <Link
           to="/exams"
           className="inline-flex h-10 items-center gap-2 rounded-full bg-[#2E4739] px-4 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
         >
-          {plan.upcoming.length ? "Open exam workspace" : "Add exam & materials"}
+          <EditableText id="today.cta.open">{plan.upcoming.length ? "Open exam workspace" : "Add exam & materials"}</EditableText>
         </Link>
       </div>
 
@@ -134,7 +134,9 @@ function TodayPage() {
 
             <div className="flex flex-col gap-5">
               <section className="rounded-[26px] border border-[#E2D8C7] bg-[#FFFDF9] p-5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">Next exam</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">
+                  <EditableText id="today.nextexam">Next exam</EditableText>
+                </p>
                 <p className="mt-2 font-heading text-[22px] font-semibold leading-tight text-[#1E2A24]">
                   {exam.name}
                 </p>
@@ -183,7 +185,9 @@ function TodayPage() {
               </section>
 
               <section className="rounded-[26px] border border-[#E2D8C7] bg-white p-5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">How it’s ranked</p>
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">
+                  <EditableText id="today.ranked">How it’s ranked</EditableText>
+                </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
                     frequency
@@ -220,8 +224,12 @@ function TodayPage() {
 
       <section className="mt-10">
         <div className="flex items-baseline justify-between">
-          <h2 className="font-heading text-[22px] font-semibold text-[#1E2A24]">Test it before you trust it</h2>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8A867C]">3 methods</span>
+          <h2 className="font-heading text-[22px] font-semibold text-[#1E2A24]">
+            <EditableText id="today.test.heading">Test it before you trust it</EditableText>
+          </h2>
+          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8A867C]">
+            <EditableText id="today.test.count">3 methods</EditableText>
+          </span>
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-3">
           {METHODS.map((method) => (

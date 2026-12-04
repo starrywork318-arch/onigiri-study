@@ -36,6 +36,7 @@ import { toast } from "sonner";
 import { useAppToday } from "@/lib/app-today";
 import { isMissed } from "@/lib/missed";
 import DevTodayControl from "@/components/DevTodayControl";
+import EditableText from "@/components/EditableText";
 
 export const Route = createFileRoute("/_authed/season")({
   ssr: false,
@@ -284,10 +285,12 @@ function SeasonPage() {
     <div className="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-12">
       <div className="flex items-center gap-2">
         <CalendarRange className="h-4 w-4 text-[#8A867C]" strokeWidth={1.8} />
-        <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">Exam season</p>
+        <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">
+          <EditableText id="season.eyebrow">Exam season</EditableText>
+        </p>
       </div>
       <h1 className="mt-2 font-heading text-[28px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[40px]">
-        One plan for every paper
+        <EditableText id="season.title">One plan for every paper</EditableText>
       </h1>
 
       {loadError ? (
@@ -298,12 +301,14 @@ function SeasonPage() {
         <div className="mt-6 h-[420px] animate-pulse rounded-[22px] border border-[#E2D8C7] bg-white/70" />
       ) : upcoming.length === 0 ? (
         <div className="mt-6 rounded-[22px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-12 text-center">
-          <h2 className="font-heading text-[22px] font-semibold text-[#1E2A24]">No exams on the horizon</h2>
+          <h2 className="font-heading text-[22px] font-semibold text-[#1E2A24]">
+            <EditableText id="season.empty.title">No exams on the horizon</EditableText>
+          </h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-[#6B6A60]">
-            Add each paper in your season and its topics — the calendar builds itself from there.
+            <EditableText id="season.empty.desc">Add each paper in your season and its topics — the calendar builds itself from there.</EditableText>
           </p>
           <Link to="/exams" className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]">
-            Add your exams <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+            <EditableText id="season.empty.cta">Add your exams</EditableText> <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
           </Link>
         </div>
       ) : (
@@ -368,7 +373,7 @@ function SeasonPage() {
               disabled={busy}
               className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#2E4739] hover:bg-[#F7F1E6] disabled:opacity-50"
             >
-              Rebalance now
+              <EditableText id="season.btn.rebalance">Rebalance now</EditableText>
             </button>
             <button
               type="button"

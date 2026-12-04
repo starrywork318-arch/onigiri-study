@@ -1,9 +1,11 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange } from "lucide-react";
+import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange, Pencil } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import DevListCallCounter from "@/components/DevListCallCounter";
 import PersonalizeButton from "@/components/PersonalizePanel";
 import { Label } from "@/lib/LabelsContext";
+import EditableText from "@/components/EditableText";
+import { useTextOverride } from "@/lib/TextOverrideContext";
 
 function Mark() {
   return (
@@ -15,7 +17,9 @@ function Mark() {
           <circle cx="12" cy="11" r="1.3" fill="#E2705A" />
         </svg>
       </span>
-      <span className="font-heading text-[17px] font-semibold tracking-tight text-[#1E2A24]">Onigiri Study</span>
+      <span className="font-heading text-[17px] font-semibold tracking-tight text-[#1E2A24]">
+        <EditableText id="layout.brand">Onigiri Study</EditableText>
+      </span>
     </Link>
   );
 }
@@ -29,6 +33,7 @@ const NAV = [
 
 export default function Layout({ children }) {
   const { logout } = useAuth();
+  const { editMode, toggleEdit } = useTextOverride();
 
   return (
     <div className="min-h-screen bg-[#FBF7F0]">
@@ -53,11 +58,26 @@ export default function Layout({ children }) {
             <PersonalizeButton />
             <button
               type="button"
+              onClick={toggleEdit}
+              aria-pressed={editMode}
+              className={
+                editMode
+                  ? "flex items-center gap-1.5 rounded-full border border-[#E2705A] bg-[#E2705A] px-3 py-1.5 text-[12px] font-semibold text-white transition-colors"
+                  : "flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
+              }
+            >
+              <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span className="hidden sm:inline">{editMode ? "Editing" : "Edit mode"}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => logout()}
             className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
           >
               <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span className="hidden sm:inline">Sign out</span>
+              <span className="hidden sm:inline">
+              <EditableText id="layout.signout">Sign out</EditableText>
+            </span>
             </button>
           </div>
         </div>

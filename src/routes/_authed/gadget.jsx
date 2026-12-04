@@ -5,6 +5,7 @@ import { useTodayPlan } from "@/lib/useTodayPlan";
 import { Label } from "@/lib/LabelsContext";
 import DayView from "@/components/season/DayView";
 import ExamFilter from "@/components/ExamFilter";
+import EditableText from "@/components/EditableText";
 
 export const Route = createFileRoute("/_authed/gadget")({
   ssr: false,
@@ -30,7 +31,7 @@ function GadgetPage() {
         className="mt-2 font-heading text-[28px] font-semibold leading-tight text-[#1E2A24]"
       />
       <p className="mt-2 text-[12.5px] leading-relaxed text-[#6B6A60]">
-        One combined day across every upcoming paper — open this in a narrow window beside your notes.
+        <EditableText id="gadget.desc">One combined day across every upcoming paper — open this in a narrow window beside your notes.</EditableText>
       </p>
 
       <div className="mt-6">
@@ -61,7 +62,7 @@ function GadgetPage() {
               to="/exams"
               className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]"
             >
-              Add an exam
+              <EditableText id="gadget.empty.cta">Add an exam</EditableText>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
             </Link>
           </div>
@@ -88,7 +89,7 @@ function GadgetPage() {
           to="/season"
           className="mt-5 flex items-center justify-between rounded-2xl border border-[#E2D8C7] bg-white px-4 py-3 text-[12px] font-medium text-[#2E4739]"
         >
-          Open the season plan
+          <EditableText id="gadget.cta.season">Open the season plan</EditableText>
           <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
         </Link>
       )}

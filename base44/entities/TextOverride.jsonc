@@ -1,0 +1,54 @@
+{
+  "name": "TextOverride",
+  "type": "object",
+  "properties": {
+    "overrides": {
+      "type": "object",
+      "description": "Map of text key -> user-edited wording. The key identifies a piece of UI text; the value is the user's custom wording (display only). All logic keeps using the key."
+    }
+  },
+  "required": [
+    "overrides"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
