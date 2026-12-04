@@ -2,31 +2,31 @@ import { Link } from "@tanstack/react-router";
 import { AlertCircle, Check, RotateCw } from "lucide-react";
 
 // Compact study row for the Today page: checkbox + subtle exam dot + topic
-// name (links to the topic page). No time estimates, exam names or headings —
-// those stay available on the topic page itself. Completion + navigation are
-// identical to the existing SeasonItem behaviour.
-export default function TodayRow({ item, color, onDone }) {
+// name (links to the topic page). Completion is now a toggle — checking marks
+// done, checking a completed row marks it not done — both update the same
+// ScheduledItem the planner uses. Missed rows remain non-toggleable.
+export default function TodayRow({ item, color, onToggle }) {
   if (!item || !item.topic) return null;
   const done = item.kind === "completed";
   const missed = item.kind === "missed";
   const recheck = item.kind === "recheck";
-  const canDone = onDone && item.item_id && !done && !missed && ["must", "optional", "recheck"].includes(item.kind);
+  const canToggle = onToggle && item.item_id && !missed;
 
   return (
     <div className="group flex items-center gap-3 py-2.5">
-      {canDone ? (
+      {canToggle ? (
         <button
           type="button"
-          onClick={() => onDone(item.item_id)}
-          aria-label="Mark done"
-          className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-[#D8CFBE] text-transparent transition-colors hover:border-[#2E4739] hover:bg-[#E8F0E9] hover:text-[#2E4739]"
+          onClick={() => onToggle(item.item_id, !done)}
+          aria-label={done ? "Mark not done" : "Mark done"}
+          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border text-transparent transition-colors ${
+            done
+              ? "border-[#2E4739] bg-[#2E4739] text-white"
+              : "border-[#D8CFBE] hover:border-[#2E4739] hover:bg-[#E8F0E9] hover:text-[#2E4739]"
+          }`}
         >
           <Check className="h-3 w-3" strokeWidth={2.6} />
         </button>
-      ) : done ? (
-        <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#2E4739] text-white">
-          <Check className="h-3 w-3" strokeWidth={2.6} />
-        </span>
       ) : missed ? (
         <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full border border-rose-200 bg-rose-50 text-rose-500">
           <AlertCircle className="h-3 w-3" strokeWidth={2.2} />

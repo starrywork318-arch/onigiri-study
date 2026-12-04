@@ -91,3 +91,22 @@
     @apply text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground;
   }
 }
+
+@keyframes pm-chomp {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.12); }
+}
+@keyframes pm-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+@keyframes pm-dot {
+  0% { opacity: 1; transform: translateX(0) scale(1); }
+  70% { opacity: 0; transform: translateX(-10px) scale(0.6); }
+  100% { opacity: 0; transform: translateX(-12px) scale(0.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pm-anim {
+    animation: none !important;
+  }
+}

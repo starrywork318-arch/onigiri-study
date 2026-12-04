@@ -11,6 +11,7 @@ import {
   undoRebalance,
 } from "@/lib/study-fns";
 import { useStudyData } from "@/lib/study-cache";
+import { setItemStatus } from "@/lib/companion-fns";
 import { toast } from "sonner";
 
 // Shared plan state for the Today home page and the gadget. Reads from the
@@ -74,6 +75,21 @@ export function useTodayPlan() {
       } catch {
         await invalidateItems();
         toast.error("Could not mark that done.");
+      }
+    },
+    [invalidateItems, patchItem]
+  );
+
+  // Toggle a scheduled item complete / incomplete. Updates the same ScheduledItem
+  // the companion uses, so the website and companion stay in sync both ways.
+  const setDone = useCallback(
+    async (itemId, done) => {
+      patchItem(itemId, done ? { status: "done", completed_at: new Date().toISOString() } : { status: "pending" });
+      try {
+        await setItemStatus({ data: { itemId, done } });
+      } catch {
+        await invalidateItems();
+        toast.error("Could not update that task.");
       }
     },
     [invalidateItems, patchItem]
@@ -156,6 +172,7 @@ export function useTodayPlan() {
     day,
     colors: cal.colors,
     markDone,
+    setDone,
     missedCount,
     missedDays,
     filter,

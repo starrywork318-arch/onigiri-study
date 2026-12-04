@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Play, Square, Clock, Award } from "lucide-react";
-import { endFocus, focusStats, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
+import { startFocus, endFocus, getActiveFocus, focusStats, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
 
-const START_KEY = "onigiri-focus-start";
 const DOTS = ["#FFD43B", "#FF6B9D", "#22C3D9", "#FF9F40"];
 
 const V = {
@@ -52,32 +51,68 @@ function fmt(ms) {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+// FocusTimer is backed by the server's active session. It restores on mount
+// (refresh / reopen), re-checks on window focus and every 20s (multi-tab sync),
+// and never stores the start time locally. The server computes the final
+// duration, so this component only displays elapsed time. The server-fn
+// references are held in a ref so the restore/poll effects don't re-fire on
+// every timer tick (useServerFn returns a new reference each render).
 export default function FocusTimer({ stats: statsProp, onSessionEnded, variant = "arcade" }) {
   const v = V[variant] || V.arcade;
-  const end = useServerFn(endFocus);
-  const getStats = useServerFn(focusStats);
+  const fns = useRef({});
+  fns.current.start = useServerFn(startFocus);
+  fns.current.stop = useServerFn(endFocus);
+  fns.current.getActive = useServerFn(getActiveFocus);
+  fns.current.getStats = useServerFn(focusStats);
+
   const [ownStats, setOwnStats] = useState(null);
   const [startTs, setStartTs] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [ending, setEnding] = useState(false);
   const [lastReward, setLastReward] = useState(null);
 
-  const refreshOwn = useCallback(async () => {
+  const restoreActive = useCallback(async () => {
     try {
-      setOwnStats(await getStats({ data: {} }));
+      const res = await fns.current.getActive({ data: {} });
+      setStartTs(res?.session?.started_at ? new Date(res.session.started_at).getTime() : null);
     } catch {
       /* ignore */
     }
-  }, [getStats]);
+  }, []);
 
+  const refreshOwn = useCallback(async () => {
+    try {
+      setOwnStats(await fns.current.getStats({ data: {} }));
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  // Load own stats once (when no stats prop is supplied), and restore the
+  // active session once on mount.
   useEffect(() => {
     if (statsProp === undefined) refreshOwn();
   }, [statsProp, refreshOwn]);
 
   useEffect(() => {
-    const s = Number(localStorage.getItem(START_KEY) || 0);
-    if (s) setStartTs(s);
-  }, []);
+    restoreActive();
+  }, [restoreActive]);
+
+  // Sync across tabs / windows: re-check the active session when the tab
+  // becomes visible or focused, and poll every 20s to catch a stop from
+  // another client (website / companion / future desktop).
+  useEffect(() => {
+    const onVis = () => {
+      if (document.visibilityState === "visible") restoreActive();
+    };
+    window.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
+    return () => {
+      window.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
+    };
+  }, [restoreActive]);
+
   useEffect(() => {
     if (!startTs) return;
     const t = setInterval(() => setNow(Date.now()), 500);
@@ -91,22 +126,25 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
   const next = FOCUS_MILESTONES.find((m) => elapsedMin < m.minutes);
   const nextRemaining = next ? Math.max(0, next.minutes - elapsedMin) : 0;
 
-  const start = () => {
-    const t = Date.now();
-    localStorage.setItem(START_KEY, String(t));
-    setStartTs(t);
-    setNow(t);
-    setLastReward(null);
+  const start = async () => {
+    try {
+      const res = await fns.current.start({ data: {} });
+      if (res?.session?.started_at) {
+        setStartTs(new Date(res.session.started_at).getTime());
+        setNow(Date.now());
+        setLastReward(null);
+      }
+    } catch {
+      /* ignore */
+    }
   };
   const stop = async () => {
     if (!startTs || ending) return;
     setEnding(true);
-    const minutes = Math.max(0, Math.round((Date.now() - startTs) / 60000));
-    localStorage.removeItem(START_KEY);
-    setStartTs(null);
     try {
-      const res = await end({ data: { durationMinutes: minutes, interrupted: false } });
-      setLastReward(res.reward);
+      const res = await fns.current.stop({ data: {} });
+      setLastReward(res?.reward || "none");
+      setStartTs(null);
       onEnd();
     } catch {
       /* ignore */

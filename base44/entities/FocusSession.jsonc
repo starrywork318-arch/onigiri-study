@@ -4,7 +4,7 @@
   "properties": {
     "duration_minutes": {
       "type": "number",
-      "description": "Length of the focus session in minutes"
+      "description": "Length of the focus session in minutes. 0 while the session is active; set by the server when the session stops."
     },
     "interrupted": {
       "type": "boolean",
@@ -33,6 +33,21 @@
     "note": {
       "type": "string",
       "description": "Optional short note about the session"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server timestamp when the active session was started. Authoritative source of elapsed time."
+    },
+    "active": {
+      "type": "boolean",
+      "default": false,
+      "description": "True while the session is running (not yet stopped). Only one active session per user."
+    },
+    "ended_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Server timestamp when the session was stopped. Empty while active."
     }
   },
   "required": [

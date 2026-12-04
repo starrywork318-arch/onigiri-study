@@ -172,7 +172,7 @@ function TodayPage() {
                       key={`m-${item.item_id || i}`}
                       item={item}
                       color={colorFor(item.exam)}
-                      onDone={plan.markDone}
+                      onToggle={plan.setDone}
                     />
                   ))}
                   {completed.length > 0 && (
@@ -197,7 +197,7 @@ function TodayPage() {
                               key={`c-${item.item_id || i}`}
                               item={item}
                               color={colorFor(item.exam)}
-                              onDone={plan.markDone}
+                              onToggle={plan.setDone}
                             />
                           ))}
                         </ul>
@@ -232,7 +232,7 @@ function TodayPage() {
                       key={`o-${item.item_id || i}`}
                       item={item}
                       color={colorFor(item.exam)}
-                      onDone={plan.markDone}
+                      onToggle={plan.setDone}
                     />
                   ))}
                 </ul>
@@ -259,7 +259,7 @@ function TodayPage() {
               {missedOpen && (
                 <ul className="mt-1 divide-y divide-[#F0E9DC]">
                   {missedToday.map((item, i) => (
-                    <TodayRow key={`x-${item.item_id || i}`} item={item} color={colorFor(item.exam)} onDone={plan.markDone} />
+                    <TodayRow key={`x-${item.item_id || i}`} item={item} color={colorFor(item.exam)} onToggle={plan.setDone} />
                   ))}
                 </ul>
               )}
