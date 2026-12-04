@@ -170,8 +170,16 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
     return { item_id: it.id, topic, exam, kind, heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
   };
   for (const it of items) {
-    const kind = it.status === "done" ? "completed" : it.status === "missed" ? "missed" : it.kind;
-    const entry = ensure(String(it.date).slice(0, 10));
+    const d = String(it.date).slice(0, 10);
+    // Done → completed; pending on a day that has passed → missed (appToday-aware,
+    // so the dev simulate-today control works without server mutation); else its kind.
+    const kind =
+      it.status === "done"
+        ? "completed"
+        : it.status === "missed" || (it.status === "pending" && d < today)
+        ? "missed"
+        : it.kind;
+    const entry = ensure(d);
     if (kind === "completed") entry.completed.push(stamp(it, "completed"));
     else if (kind === "missed") entry.missed.push(stamp(it, "missed"));
     else if (kind === "must") entry.must.push(stamp(it, "must"));
@@ -186,6 +194,19 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
   }
   for (const exam of exams) {
     if (exam.exam_date) ensure(exam.exam_date).papers.push(exam);
+  }
+  // Order each day's study items: nearer exam first, then higher frequency.
+  const byPriority = (arr) =>
+    arr.sort((a, b) => {
+      const ea = String(a.exam?.exam_date || "9999");
+      const eb = String(b.exam?.exam_date || "9999");
+      if (ea !== eb) return ea.localeCompare(eb);
+      return (b.topic?.frequency || 0) - (a.topic?.frequency || 0);
+    });
+  for (const d of days.values()) {
+    byPriority(d.must);
+    byPriority(d.optional);
+    byPriority(d.recheck);
   }
   return { days, colors };
 }

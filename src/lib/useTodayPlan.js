@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
-import { daysUntil, todayISO } from "@/lib/scheduler";
+import { daysUntil } from "@/lib/scheduler";
 import { buildCalendarFromItems } from "@/lib/season-calendar";
+import { getAppToday, useAppToday } from "@/lib/app-today";
+import { countMissed, missedItems } from "@/lib/missed";
 import {
   applyRebalance,
   cancelRebalance,
@@ -14,11 +16,13 @@ import {
 } from "@/lib/study-fns";
 import { toast } from "sonner";
 
-// Shared plan state for the Today home page and the gadget. Reads the same
-// persisted ScheduledItem records the Season tab uses, so marking an item done
-// in any of the three views is visible in the others after a normal navigation
-// (no page reload). Only item status changes — FSRS and familiarity are untouched.
+// Shared plan state for the Today home page and the gadget. Shows today's
+// items from ALL upcoming exams combined (same ordering as the Season Day
+// view), colour-coded by exam, with an optional exam filter. Reads the same
+// persisted ScheduledItem records as Season, so marking done in any view is
+// reflected in the others after a normal navigation. Only item status changes.
 export function useTodayPlan() {
+  const today = useAppToday();
   const [exams, setExams] = useState([]);
   const [topics, setTopics] = useState([]);
   const [items, setItems] = useState([]);
@@ -26,6 +30,7 @@ export function useTodayPlan() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [filter, setFilter] = useState(null);
 
   const reloadItems = useCallback(async () => {
     setItems(asList(await base44.entities.ScheduledItem.list({ sort: "-created_date", limit: 1000 })));
@@ -48,13 +53,13 @@ export function useTodayPlan() {
         setItems(initial);
         setLoading(false);
         // generate the plan only for exams without items; only sync missed
-        // days for exams that actually have overdue pending items. Keeps a
-        // repeat mount light once a plan exists.
+        // days for exams that actually have overdue pending items.
         (async () => {
+          const real = getAppToday();
           const haveItems = new Set(initial.map((it) => it.exam_id));
           const needPlan = ex.filter((e) => !haveItems.has(e.id));
           const needSync = ex.filter((e) =>
-            initial.some((it) => it.exam_id === e.id && it.status === "pending" && String(it.date).slice(0, 10) < today)
+            initial.some((it) => it.exam_id === e.id && it.status === "pending" && String(it.date).slice(0, 10) < real)
           );
           await Promise.all(needPlan.map((e) => ensurePlan({ data: { examId: e.id } }).catch(() => null)));
           await Promise.all(needSync.map((e) => syncMissed({ data: { examId: e.id } }).catch(() => null)));
@@ -70,7 +75,6 @@ export function useTodayPlan() {
     };
   }, [reloadItems]);
 
-  const today = todayISO();
   const upcoming = useMemo(
     () =>
       exams
@@ -82,25 +86,25 @@ export function useTodayPlan() {
 
   const cal = useMemo(() => buildCalendarFromItems(items, exams, topics, today), [items, exams, topics, today]);
   const dayAll = cal.days.get(today) || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
-  // Today and the gadget focus on the next exam only — same scope as before —
-  // but read from the persisted ScheduledItems so completion is shared with Season.
+
+  // Apply the exam filter to the combined day.
   const day = useMemo(() => {
-    if (!exam) return dayAll;
-    const forExam = (arr) => arr.filter((it) => it.exam?.id === exam.id);
+    if (!filter) return dayAll;
+    const keep = (arr) => arr.filter((it) => it.exam && filter.has(it.exam.id));
     return {
       ...dayAll,
-      must: forExam(dayAll.must),
-      optional: forExam(dayAll.optional),
-      recheck: forExam(dayAll.recheck),
-      completed: forExam(dayAll.completed),
-      missed: forExam(dayAll.missed),
-      papers: dayAll.papers.filter((p) => p.id === exam.id),
+      must: keep(dayAll.must),
+      optional: keep(dayAll.optional),
+      recheck: keep(dayAll.recheck),
+      completed: keep(dayAll.completed),
+      missed: keep(dayAll.missed),
+      papers: dayAll.papers.filter((p) => filter.has(p.id)),
     };
-  }, [dayAll, exam]);
+  }, [dayAll, filter]);
 
-  const missedItems = items.filter((it) => it.status === "missed");
-  const missedCount = missedItems.length;
-  const missedDays = new Set(missedItems.map((it) => String(it.date).slice(0, 10)));
+  const missed = useMemo(() => missedItems(items, today), [items, today]);
+  const missedCount = missed.length;
+  const missedDays = useMemo(() => new Set(missed.map((it) => String(it.date).slice(0, 10))), [missed]);
 
   const markDone = useCallback(
     async (itemId) => {
@@ -167,7 +171,17 @@ export function useTodayPlan() {
     setPreview(null);
   }, [preview]);
 
+  const toggleExam = useCallback((id) =>
+    setFilter((prev) => {
+      if (!prev) return new Set([id]);
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next.size === 0 ? null : next;
+    }), []);
+
   return {
+    today,
     loading,
     exam,
     upcoming,
@@ -177,6 +191,9 @@ export function useTodayPlan() {
     markDone,
     missedCount,
     missedDays,
+    filter,
+    toggleExam,
+    clearFilter: () => setFilter(null),
     preview,
     previewOpen,
     busy,

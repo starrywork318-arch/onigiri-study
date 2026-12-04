@@ -7,7 +7,7 @@ export default function SeasonItem({ item, color, compact, onDone }) {
   if (!item || !item.topic) return null;
   const mins = MINS[item.kind] || 15;
   const dot = <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color || "#2E4739" }} />;
-  const canDone = onDone && ["must", "optional", "recheck"].includes(item.kind);
+  const canDone = onDone && item.item_id && ["must", "optional", "recheck"].includes(item.kind);
 
   if (compact) {
     return (

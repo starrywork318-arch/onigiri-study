@@ -36,6 +36,9 @@ import PlanSettingsDialog from "@/components/season/PlanSettingsDialog";
 import MissedDaysDialog from "@/components/season/MissedDaysDialog";
 import PlanHistory from "@/components/season/PlanHistory";
 import { toast } from "sonner";
+import { useAppToday } from "@/lib/app-today";
+import { isMissed } from "@/lib/missed";
+import DevTodayControl from "@/components/DevTodayControl";
 
 export const Route = createFileRoute("/_authed/season")({
   ssr: false,
@@ -159,8 +162,8 @@ function SeasonPage() {
     return m;
   }, [cal, filter]);
 
-  const today = todayISO();
-  const missedItems = items.filter((it) => it.status === "missed");
+  const today = useAppToday();
+  const missedItems = items.filter((it) => isMissed(it, today));
   const missedDays = new Set(missedItems.map((it) => it.date));
   const missedCount = missedItems.length;
 
@@ -382,6 +385,7 @@ function SeasonPage() {
               Availability
             </button>
           </div>
+          <DevTodayControl />
 
           <div className="mt-4">
             {view === "day" && <DayView date={anchor} day={filteredDays.get(anchor)} colors={cal.colors} onMarkDone={markDone} />}

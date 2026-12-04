@@ -1,8 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Brain, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
-import { daysUntil, formatLongDate, todayISO } from "@/lib/scheduler";
+import { ArrowRight, Brain, CalendarRange, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
+import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
-import TodayGadget from "@/components/TodayGadget";
+import DayView from "@/components/season/DayView";
+import ExamFilter from "@/components/ExamFilter";
+import DevTodayControl from "@/components/DevTodayControl";
 import ExamDialog from "@/components/ExamDialog";
 import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
 
@@ -35,13 +37,11 @@ const METHODS = [
 
 function TodayPage() {
   const plan = useTodayPlan();
-  const today = todayISO();
-  const exam = plan.exam;
+  const { today, exam } = plan;
 
   const topics = exam ? plan.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
   const covered = topics.filter((topic) => topic.familiarity !== "never").length;
   const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
-  const color = plan.colors?.get(exam?.id) || "#2E4739";
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
@@ -52,25 +52,29 @@ function TodayPage() {
             Today’s study block
           </h1>
           <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-[#6B6A60]">
-            Built from how often each topic shows up in your past papers and how well you already know it —
-            spaced the way Anki spaces flashcards, out to your exam date.
+            One combined day across every upcoming paper — re-verify first, then must-study by how near the exam is
+            and how often the topic is examined. Mark items done as you finish them.
           </p>
         </div>
         <Link
           to="/exams"
           className="inline-flex h-10 items-center gap-2 rounded-full bg-[#2E4739] px-4 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
         >
-          {exam ? "Open exam workspace" : "Add exam & materials"}
+          {plan.upcoming.length ? "Open exam workspace" : "Add exam & materials"}
         </Link>
       </div>
 
+      <div className="mt-4">
+        <DevTodayControl />
+      </div>
+
       {plan.loading ? (
-        <div className="mt-8 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+        <div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
         </div>
-      ) : !exam ? (
-        <div className="mt-8 rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
+      ) : plan.upcoming.length === 0 ? (
+        <div className="mt-6 rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
           <h2 className="font-heading text-[24px] font-semibold text-[#1E2A24]">No exam scheduled yet</h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-[#6B6A60]">
             Add your exam date, then upload your notes and a past paper. Topics are ranked by how often they are
@@ -99,16 +103,19 @@ function TodayPage() {
             </div>
           )}
 
-          <div className="mt-8 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-            <TodayGadget
-              dateLabel={formatLongDate(today)}
-              examLabel={[exam.course_code, exam.name].filter(Boolean).join(" · ")}
-              examId={exam.id}
-              daysLeft={daysUntil(exam.exam_date, today)}
-              day={plan.day}
-              onDone={plan.markDone}
-              color={color}
-            />
+          <div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+            <div>
+              <div className="mb-3">
+                <ExamFilter
+                  exams={plan.upcoming}
+                  colors={plan.colors}
+                  filter={plan.filter}
+                  onToggleExam={plan.toggleExam}
+                  onAll={plan.clearFilter}
+                />
+              </div>
+              <DayView date={today} day={plan.day} colors={plan.colors} onMarkDone={plan.markDone} />
+            </div>
 
             <div className="flex flex-col gap-5">
               <section className="rounded-[26px] border border-[#E2D8C7] bg-[#FFFDF9] p-5">
@@ -180,6 +187,17 @@ function TodayPage() {
                   can already teach sit at the back of the queue until closer to the exam.
                 </p>
               </section>
+
+              <Link
+                to="/season"
+                className="flex items-center justify-between rounded-2xl border border-[#E2D8C7] bg-white px-4 py-3 text-[12px] font-medium text-[#2E4739] hover:bg-[#F7F1E6]"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <CalendarRange className="h-3.5 w-3.5" strokeWidth={1.8} />
+                  Open the season plan
+                </span>
+                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+              </Link>
             </div>
           </div>
         </>

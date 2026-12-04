@@ -5,10 +5,12 @@ export default function DayView({ date, day, colors, onMarkDone }) {
   const items = day || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
   const colorFor = (exam) => (exam ? colors?.get(exam.id) || "#2E4739" : "#2E4739");
 
+  // Re-verify first, then must-study, then optional — matching the priority the
+  // user asked for. Completed and missed follow.
   const sections = [
+    { key: "recheck", title: "Re-verify today", items: items.recheck },
     { key: "must", title: "Must study", items: items.must },
     { key: "optional", title: "Optional", items: items.optional },
-    { key: "recheck", title: "Re-verify today", items: items.recheck },
     { key: "completed", title: "Completed", items: items.completed },
     { key: "missed", title: "Missed", items: items.missed },
   ].filter((s) => s.items.length > 0);
