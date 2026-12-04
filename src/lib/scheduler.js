@@ -106,9 +106,10 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
 
   topics.forEach((topic) => {
     const mastery = masteryFor(topic, fromISO);
-    const priority = priorityFor(topic, maxFrequency, fromISO);
+    const dueRecheck = topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0;
+    const priority = priorityFor(topic, maxFrequency, fromISO) + (dueRecheck ? 5 : 0);
     const importance = importanceFor(topic?.frequency, maxFrequency);
-    const startOffset = Math.min(horizon - 1, Math.max(0, Math.round(mastery * 3.5)));
+    const startOffset = dueRecheck ? 0 : Math.min(horizon - 1, Math.max(0, Math.round(mastery * 3.5)));
     const growth = 1.9 + (1 - mastery) * 0.7;
     const targetReps = 1 + Math.round(importance * 3);
 
@@ -151,4 +152,117 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
 export function nextReviewFor(schedule = [], topicId) {
   const day = schedule.find((entry) => [...entry.must, ...entry.optional].some((item) => item.topic?.id === topicId));
   return day ? day.date : null;
+}
+
+// --- Re-verification: an FSRS-inspired stability / difficulty model ----------
+// Each verified topic carries a `stability` (days until it fades) and a
+// `difficulty` (0..1). A pass grows stability and eases difficulty; a lapse
+// collapses stability, bumps difficulty and drops the familiarity a level.
+const BASE_INTERVAL = { teach: 14, recall: 7, skimmed: 3, never: 1 };
+
+export function dropLevel(level) {
+  if (level === "teach") return "recall";
+  if (level === "recall") return "skimmed";
+  return "skimmed";
+}
+
+function addDaysISO(dateISO, days) {
+  const ms = toMs(dateISO);
+  if (ms == null) return null;
+  return toISO(ms + Math.max(1, Math.round(days)) * 86400000);
+}
+
+export function scheduleSkimRecheck(fromISO = todayISO()) {
+  return { stability: 3, difficulty: 0.3, recheck_at: addDaysISO(fromISO, 3) };
+}
+
+// Returns the Topic patch that records one re-verification result and books
+// the next re-check. `passed` decides grow vs lapse.
+export function applyRecheck(topic, passed, fromISO = todayISO()) {
+  const familiarity = passed
+    ? topic.familiarity === "teach" ? "teach" : "recall"
+    : dropLevel(topic.familiarity);
+  const isFirst = !topic.verified_at;
+  let difficulty = Number(topic.difficulty) || 0.3;
+  let stability = Number(topic.stability) || BASE_INTERVAL[topic.familiarity] || 3;
+
+  if (isFirst && passed) {
+    stability = BASE_INTERVAL[familiarity] || 3;
+    difficulty = 0.3;
+  } else if (passed) {
+    const ease = 2.2 - difficulty * 1.2;
+    stability = Math.min(60, Math.max(2, Math.round(stability * ease)));
+    difficulty = Math.max(0.05, difficulty - 0.12);
+  } else {
+    stability = Math.max(1, Math.round(stability * 0.35));
+    difficulty = Math.min(0.95, difficulty + 0.2);
+  }
+
+  const recheckCount = (Number(topic.recheck_count) || 0) + 1;
+  const interval = passed ? stability : Math.max(1, Math.round(stability));
+  return {
+    familiarity,
+    stability,
+    difficulty,
+    recheck_count: recheckCount,
+    recheck_at: addDaysISO(fromISO, interval),
+    verified_at: new Date(`${fromISO}T00:00:00Z`).toISOString(),
+  };
+}
+
+// --- Combined plan across a whole exam season -------------------------------
+// Merges every upcoming exam's today-block into one list, weighting each
+// topic by how soon its exam is, and separates anything due for re-verification.
+export function buildSeasonPlan(exams = [], allTopics = [], fromISO = todayISO()) {
+  const upcoming = exams
+    .filter((exam) => exam.exam_date && daysUntil(exam.exam_date, fromISO) >= 0)
+    .sort((a, b) => String(a.exam_date).localeCompare(String(b.exam_date)));
+  const examById = new Map(upcoming.map((exam) => [exam.id, exam]));
+
+  const due = [];
+  const examSummaries = upcoming.map((exam) => {
+    const topics = allTopics.filter((topic) => topic.exam_id === exam.id);
+    const dLeft = Math.max(0, daysUntil(exam.exam_date, fromISO));
+    const urgency = dLeft <= 0 ? 1 : 1 / (1 + dLeft / 10);
+    const schedule = buildSchedule(topics, exam.exam_date, fromISO);
+    const block = schedule[0];
+    (block ? [...block.must, ...block.optional] : []).forEach((item) => {
+      due.push({
+        topic: item.topic,
+        exam,
+        priority: item.priority,
+        seasonPriority: item.priority * (0.35 + 0.65 * urgency),
+      });
+    });
+    return {
+      exam,
+      dLeft,
+      mustCount: block?.must.length || 0,
+      optionalCount: block?.optional.length || 0,
+      topicCount: topics.length,
+    };
+  });
+
+  const recheck = allTopics
+    .filter(
+      (topic) =>
+        topic.verification_method && topic.verification_method !== "none" &&
+        topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0
+    )
+    .map((topic) => ({ topic, exam: examById.get(topic.exam_id) }))
+    .filter((entry) => entry.exam);
+
+  const recheckIds = new Set(recheck.map((entry) => entry.topic.id));
+  const study = due
+    .filter((entry) => !recheckIds.has(entry.topic.id))
+    .sort((a, b) => b.seasonPriority - a.seasonPriority);
+
+  const mustCap = 6;
+  return {
+    must: study.slice(0, mustCap),
+    optional: study.slice(mustCap),
+    recheck,
+    exams: examSummaries,
+    totalDue: study.length + recheck.length,
+  };
 }

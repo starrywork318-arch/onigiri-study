@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, CalendarDays, ListChecks, MonitorSmartphone } from "lucide-react";
+import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 
 function Mark() {
@@ -19,6 +19,7 @@ function Mark() {
 
 const NAV = [
   { to: "/", label: "Today", icon: CalendarDays },
+  { to: "/season", label: "Season", icon: CalendarRange },
   { to: "/exams", label: "Exams", icon: ListChecks },
   { to: "/gadget", label: "Gadget", icon: MonitorSmartphone },
 ];

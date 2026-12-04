@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { daysSince, formatLongDate } from "@/lib/scheduler";
+import { daysSince, formatLongDate, scheduleSkimRecheck } from "@/lib/scheduler";
 import { toast } from "sonner";
 
 function recencyTier(days) {
@@ -30,6 +30,7 @@ export default function SkimPanel({ topic, onVerified }) {
         last_revised_date: date,
         familiarity: alreadyStronger ? topic.familiarity : "skimmed",
         verification_method: alreadyStronger ? topic.verification_method : "skim",
+        ...(alreadyStronger ? {} : scheduleSkimRecheck()),
       });
       toast.success("Revision date saved — the schedule has been re-weighted.");
       onVerified?.();

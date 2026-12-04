@@ -84,6 +84,23 @@
     "recall_score": {
       "type": "number",
       "description": "Best score out of 40 on the recall quiz"
+    },
+    "recheck_at": {
+      "type": "string",
+      "format": "date",
+      "description": "Date the topic is next due for re-verification"
+    },
+    "stability": {
+      "type": "number",
+      "description": "FSRS-style stability in days: how long the memory holds"
+    },
+    "difficulty": {
+      "type": "number",
+      "description": "FSRS-style difficulty 0-1; rises after lapses, eases after passes"
+    },
+    "recheck_count": {
+      "type": "number",
+      "description": "How many re-verification events this topic has had"
     }
   },
   "required": [

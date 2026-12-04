@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
+import { applyRecheck } from "@/lib/scheduler";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -207,15 +208,12 @@ export const gradeRecallQuiz = createServerFn({ method: "POST" })
       passed,
     });
 
-    if (passed) {
-      const nextLevel = topic.familiarity === "teach" ? "teach" : "recall";
-      await base44.entities.Topic.update(topic.id, {
-        familiarity: nextLevel,
-        verification_method: "recall",
-        verified_at: new Date().toISOString(),
-        recall_score: Math.max(Number(topic.recall_score) || 0, score),
-      });
-    }
+    const recheck = applyRecheck(topic, passed);
+    await base44.entities.Topic.update(topic.id, {
+      ...recheck,
+      verification_method: "recall",
+      recall_score: Math.max(Number(topic.recall_score) || 0, score),
+    });
 
     return { score, total, passed, results };
   });
@@ -294,13 +292,8 @@ export const evaluateTeach = createServerFn({ method: "POST" })
       verdict: String(result?.verdict || "").slice(0, 800),
     });
 
-    if (passed) {
-      await base44.entities.Topic.update(topic.id, {
-        familiarity: "teach",
-        verification_method: "teach",
-        verified_at: new Date().toISOString(),
-      });
-    }
+    const recheck = applyRecheck({ ...topic, familiarity: "teach" }, passed);
+    await base44.entities.Topic.update(topic.id, { ...recheck, verification_method: "teach" });
 
     return {
       passed,
