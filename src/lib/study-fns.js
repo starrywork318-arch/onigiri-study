@@ -217,6 +217,10 @@ export const addExtractionSource = createServerFn({ method: "POST" })
       // fallback if the vision pass yields nothing.
       try {
         const result = await runExtractionPipeline(base44, { exam, material, existingTopics: existing });
+        if (result.tooLarge) {
+          await base44.entities.Material.update(data.materialId, { parse_status: "failed", parse_note: "File too large for AI extraction (over 35 MB). Split it into smaller PDFs." }).catch(() => {});
+          return { tier: "baseline", added: 0, auditPending: 0, matchedCount: 0, error: "too-large" };
+        }
         const note = [
           `${result.added} topic${result.added === 1 ? "" : "s"} extracted`,
           result.matchedCount ? `${result.matchedCount} already in your plan` : "",

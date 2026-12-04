@@ -217,6 +217,26 @@ export async function runExtractionPipeline(base44, { exam, material, existingTo
   const headingCache = new Map(existingTopics.filter((t) => t.is_heading).map((h) => [normTitle(h.title), h]));
   const subByTitle = new Set(existingTitleSet);
 
+  // ---- Pre-check: oversized files. The vision attachment caps ~10 MB, so files
+  // over the cap are split into page-range PDF chunks (OCR preserved per chunk).
+  // Truly huge files are refused with a clear failure instead of an error-as-topic.
+  const sizeBytes = Number(material.size) || 0;
+  const isPdf = (material.file_type || "").includes("pdf") || (material.file_name || "").toLowerCase().endsWith(".pdf");
+  let chunks = null;
+  if (sizeBytes > MAX_EXTRACT_BYTES) {
+    push({ stage: "too-large", bytes: sizeBytes });
+    return { added: 0, auditPending: 0, matchedCount: 0, pageCount: 0, scanned: false, log, tooLarge: true };
+  }
+  if (sizeBytes > CHUNK_HARD_BYTES && isPdf) {
+    try {
+      chunks = await splitPdfIntoChunks(base44, material.file_uri, (material.file_name || "source").replace(/\.pdf$/i, ""), push);
+      push({ stage: "chunked", chunks: chunks.length });
+    } catch (e) {
+      push({ stage: "chunked", ok: false, reason: String(e?.message || e).slice(0, 160) });
+      chunks = null; // fall back to a single-file attempt
+    }
+  }
+
   // ---- Stage A: discovery (page-by-page, with page count + OCR detection) ----
   const discPrompt = `You help a medical student turn lecture notes into an exam study plan.
 Course: ${[exam.course_code, exam.name].filter(Boolean).join(" · ")}.
@@ -235,30 +255,56 @@ Rules: do NOT create a topic for every passing mention — use "supporting" or o
   let candidates = [];
   let pageCount = 0;
   let scanned = false;
-  try {
-    const res = await llm(base44, { prompt: discPrompt, schema: DISCOVERY_SCHEMA, file_urls: [material.file_uri], model: VISION_MODEL });
-    candidates = (Array.isArray(res?.candidates) ? res.candidates : []).map((c) => ({ ...c, source_stage: "discovery" }));
-    pageCount = Number(res?.page_count) || 0;
-    scanned = res?.has_text_layer === false;
-    push({ stage: "discovery", count: candidates.length, pageCount, scanned });
-  } catch (e) {
-    push({ stage: "discovery", ok: false, reason: String(e?.message || e).slice(0, 120) });
+  const discFiles = chunks?.length ? chunks.map((c) => c.file_uri) : [material.file_uri];
+  for (let di = 0; di < discFiles.length; di++) {
+    const fu = discFiles[di];
+    const pageNote = chunks?.length
+      ? ` (pages ${chunks[di].startPage}-${chunks[di].endPage} of a larger document; report page_numbers within this range)`
+      : "";
+    try {
+      const res = await llm(base44, { prompt: discPrompt + pageNote, schema: DISCOVERY_SCHEMA, file_urls: [fu], model: VISION_MODEL });
+      let cs = (Array.isArray(res?.candidates) ? res.candidates : []).map((c) => ({ ...c, source_stage: "discovery" }));
+      if (chunks?.length) {
+        const off = chunks[di].startPage - 1;
+        cs = cs.map((c) => ({ ...c, page_numbers: (Array.isArray(c.page_numbers) ? c.page_numbers : []).map((p) => Number(p) + off) }));
+      }
+      cs = cs.filter((c) => !looksLikeError(c));
+      candidates.push(...cs);
+      if (chunks?.length) { if (res?.has_text_layer === false) scanned = true; }
+      else { pageCount = Number(res?.page_count) || 0; scanned = res?.has_text_layer === false; }
+      push({ stage: "discovery", chunk: di, count: cs.length, pageCount, scanned });
+    } catch (e) {
+      push({ stage: "discovery", chunk: di, ok: false, reason: String(e?.message || e).slice(0, 120) });
+    }
   }
+  if (chunks?.length) pageCount = chunks.reduce((a, c) => a + (c.endPage - c.startPage + 1), 0);
 
   // ---- Stage D: completeness audit (independent second pass; long/scanned docs) ----
   const doAudit = pageCount > 15 || scanned;
-  if (doAudit && candidates.length >= 0) {
-    try {
-      const auditPrompt = `You are an independent reviewer auditing a medical study-notes document for completeness.
+  if (doAudit) {
+    const auditFiles = chunks?.length ? chunks.map((c) => c.file_uri) : [material.file_uri];
+    for (let ai = 0; ai < auditFiles.length; ai++) {
+      const fu = auditFiles[ai];
+      const pageNote = chunks?.length
+        ? ` (this is pages ${chunks[ai].startPage}-${chunks[ai].endPage} of a larger document)`
+        : "";
+      try {
+        const auditPrompt = `You are an independent reviewer auditing a medical study-notes document for completeness.
 Source file: ${material.file_name}.
 Read the document independently of any prior extraction. A first pass likely missed some topics. List ONLY important, examinable topics a careful student would need but that are easy to miss: complications, subtypes, investigations, diagnostic criteria, management steps, differential diagnoses, and topics buried in tables or later pages.
 Use the same candidate schema. Mark each classification "core" or "subtopic" (not "supporting"). Include page_numbers and evidence. If nothing important is missing, return an empty candidates array.`;
-      const res = await llm(base44, { prompt: auditPrompt, schema: DISCOVERY_SCHEMA, file_urls: [material.file_uri], model: VISION_MODEL });
-      const extra = (Array.isArray(res?.candidates) ? res.candidates : []).map((c) => ({ ...c, source_stage: "audit" }));
-      candidates = [...candidates, ...extra];
-      push({ stage: "audit", count: extra.length });
-    } catch (e) {
-      push({ stage: "audit", ok: false, reason: String(e?.message || e).slice(0, 120) });
+        const res = await llm(base44, { prompt: auditPrompt + pageNote, schema: DISCOVERY_SCHEMA, file_urls: [fu], model: VISION_MODEL });
+        let extra = (Array.isArray(res?.candidates) ? res.candidates : []).map((c) => ({ ...c, source_stage: "audit" }));
+        if (chunks?.length) {
+          const off = chunks[ai].startPage - 1;
+          extra = extra.map((c) => ({ ...c, page_numbers: (Array.isArray(c.page_numbers) ? c.page_numbers : []).map((p) => Number(p) + off) }));
+        }
+        extra = extra.filter((c) => !looksLikeError(c));
+        candidates = [...candidates, ...extra];
+        push({ stage: "audit", chunk: ai, count: extra.length });
+      } catch (e) {
+        push({ stage: "audit", chunk: ai, ok: false, reason: String(e?.message || e).slice(0, 120) });
+      }
     }
   }
 
@@ -266,7 +312,7 @@ Use the same candidate schema. Mark each classification "core" or "subtopic" (no
   const byTitle = new Map();
   for (const c of candidates) {
     const k = normTitle(c.title);
-    if (!k) continue;
+    if (!k || looksLikeError(c)) continue;
     const prev = byTitle.get(k);
     if (!prev || (Number(c.confidence) || 0) > (Number(prev.confidence) || 0)) byTitle.set(k, c);
   }
@@ -369,7 +415,7 @@ Return "matches": for each candidate already covered by an existing topic BY MEA
   }
 
   // ---- Fallback: vision pass yielded nothing — use the legacy one-shot path ----
-  if (added === 0 && auditPending === 0 && matchedCount === 0) {
+  if (added === 0 && auditPending === 0 && matchedCount === 0 && !chunks) {
     try {
       added = await legacyFallback(base44, { exam, material, subByTitle, headingCache });
       push({ stage: "fallback", added });
