@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange, Pencil, Gamepad2 } from "lucide-react";
+import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange, Pencil, Gamepad2, LineChart } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import DevListCallCounter from "@/components/DevListCallCounter";
 import PersonalizeButton from "@/components/PersonalizePanel";
@@ -28,6 +28,7 @@ const NAV = [
   { to: "/", key: "today", icon: CalendarDays },
   { to: "/season", key: "season", icon: CalendarRange },
   { to: "/exams", key: "exams", icon: ListChecks },
+  { to: "/progress", key: "progress", icon: LineChart },
   { to: "/gadget", key: "gadget", icon: MonitorSmartphone },
 ];
 

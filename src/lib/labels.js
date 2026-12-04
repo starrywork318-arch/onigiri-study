@@ -12,6 +12,7 @@ export const LABEL_GROUPS = [
       { key: "nav.today", default: "Today" },
       { key: "nav.season", default: "Season" },
       { key: "nav.exams", default: "Exams" },
+      { key: "nav.progress", default: "Progress" },
       { key: "nav.gadget", default: "Gadget" },
     ],
   },
