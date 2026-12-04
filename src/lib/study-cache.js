@@ -10,7 +10,7 @@ import { ensureSeasonPlan } from "@/lib/study-fns";
 // of client list/filter/count calls in the last 60s and 429 retry-then-error.
 
 const STALE = 60_000;
-const DEFAULT_SETTINGS = { capacity_minutes: 180, days_off: [], blackout_dates: [] };
+const DEFAULT_SETTINGS = { capacity_minutes: 180, days_off: [0], blackout_dates: [] };
 
 // --- dev counter of client entity_list calls in the last 60s -----------------
 const callTimes = [];
@@ -150,14 +150,16 @@ export function loadStudyData(force) {
   return loadingPromise;
 }
 
-// Run plan generation only when an exam has studyable topics but no scheduled
-// items yet (something actually changed). Idempotent, so it self-throttles:
-// once items exist, the condition is false on later loads.
+// Ensure the plan for every exam with studyable topics: create items for any
+// new topics, mark missed past items, and re-spread any schedule the old
+// cramming algorithm left concentrated on a few days. Idempotent — once items
+// exist and are spread, ensureSeasonPlan no-ops (no new topics, cramming
+// condition false), so this self-throttles on later loads.
 async function maybeGeneratePlan() {
   const studyable = new Set();
   for (const t of store.topics) if (!t.is_heading) studyable.add(t.exam_id);
-  const hasItems = new Set(store.items.map((i) => i.exam_id));
-  const need = store.exams.filter((e) => studyable.has(e.id) && !hasItems.has(e.id)).map((e) => e.id);
+  if (!studyable.size) return;
+  const need = store.exams.filter((e) => studyable.has(e.id)).map((e) => e.id);
   if (!need.length) return;
   try {
     await ensureSeasonPlan({ data: { examIds: need } });

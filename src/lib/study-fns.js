@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
 import { applyRecheck, dropLevel, buildSchedule, daysUntil, todayISO } from "@/lib/scheduler";
-import { computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
+import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -801,7 +801,10 @@ function addDays(iso, n) {
 
 async function getSettingsRecord(base44) {
   const list = asList(await base44.entities.PlanSettings.list({ limit: 1 }));
-  return list[0] || { capacity_minutes: 180, days_off: [], blackout_dates: [] };
+  // Default to one rest day per week (Sunday) — a scheduling preference, not a
+  // hard restriction. Users who want a different rest day (or none) set it in
+  // the Availability dialog, which overwrites this record.
+  return list[0] || { capacity_minutes: 180, days_off: [0], blackout_dates: [] };
 }
 
 function itemsFromSchedule(examId, sched) {
@@ -818,13 +821,14 @@ export const ensurePlan = createServerFn({ method: "POST" })
   .validator(z.object({ examId: z.string().min(1) }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
+    const settings = await getSettingsRecord(base44);
     const exam = await base44.entities.Exam.get(data.examId);
     const topics = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
     const studyable = topics.filter((t) => !t.is_heading);
     const existing = asList(await base44.entities.ScheduledItem.filter({ exam_id: data.examId }));
     const seen = new Set(existing.map((i) => `${i.topic_id}|${i.date}`));
     if (existing.length === 0) {
-      const items = itemsFromSchedule(data.examId, buildSchedule(studyable, exam.exam_date, todayISO())).filter((it) => {
+      const items = itemsFromSchedule(data.examId, buildSchedule(studyable, exam.exam_date, todayISO(), { daysOff: settings.days_off })).filter((it) => {
         const k = `${it.topic_id}|${it.date}`;
         if (seen.has(k)) return false;
         seen.add(k);
@@ -836,7 +840,7 @@ export const ensurePlan = createServerFn({ method: "POST" })
     const planned = new Set(existing.map((i) => i.topic_id));
     const newTopics = studyable.filter((t) => !planned.has(t.id));
     if (!newTopics.length) return { generated: 0 };
-    const items = itemsFromSchedule(data.examId, buildSchedule(newTopics, exam.exam_date, todayISO())).filter((it) => {
+    const items = itemsFromSchedule(data.examId, buildSchedule(newTopics, exam.exam_date, todayISO(), { daysOff: settings.days_off })).filter((it) => {
       const k = `${it.topic_id}|${it.date}`;
       if (seen.has(k)) return false;
       seen.add(k);
@@ -888,6 +892,7 @@ export const ensureSeasonPlan = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const today = todayISO();
+    const settings = await getSettingsRecord(base44);
     const exams = asList(await base44.entities.Exam.filter({ id: { $in: data.examIds } }));
     const topics = asList(await base44.entities.Topic.filter({ exam_id: { $in: data.examIds } }));
     const items = asList(await base44.entities.ScheduledItem.filter({ exam_id: { $in: data.examIds } }));
@@ -909,7 +914,7 @@ export const ensureSeasonPlan = createServerFn({ method: "POST" })
         if (it.status === "pending" && String(it.date).slice(0, 10) < today) missedIds.push(it.id);
       }
       const build = (src) => {
-        for (const it of itemsFromSchedule(id, buildSchedule(src, exam.exam_date, today))) {
+        for (const it of itemsFromSchedule(id, buildSchedule(src, exam.exam_date, today, { daysOff: settings.days_off }))) {
           const k = `${it.topic_id}|${it.date}`;
           if (seen.has(k)) continue;
           seen.add(k);
@@ -925,7 +930,40 @@ export const ensureSeasonPlan = createServerFn({ method: "POST" })
     }
     if (newItems.length) await base44.entities.ScheduledItem.bulkCreate(newItems);
     if (missedIds.length) await base44.entities.ScheduledItem.updateMany({ id: { $in: missedIds } }, { $set: { status: "missed" } });
-    return { generated: newItems.length, marked: missedIds.length };
+
+    // Existing schedules from the old cramming algorithm concentrate sessions on
+    // a few days and leave the rest of the period empty. When that is detected
+    // (few distinct study days relative to the available study period), re-spread
+    // the pending sessions by capacity — the same placement the rebalance engine
+    // uses. Manual and done items keep their dates; only auto-planned pending
+    // items move. Runs once: after spreading, the cramming condition is false.
+    let rebalanced = 0;
+    const pending = items.filter((it) => it.status !== "done");
+    if (pending.length) {
+      let availTotal = 0;
+      for (const id of data.examIds) {
+        const exam = examById.get(id);
+        if (exam) availTotal += availableDays(exam, settings, today).length;
+      }
+      const distinctDates = new Set(pending.map((it) => String(it.date).slice(0, 10))).size;
+      const crammed = availTotal > 0 && pending.length > availTotal * 0.2 && distinctDates < availTotal * 0.6;
+      if (crammed) {
+        const topicsById = new Map(topics.map((t) => [t.id, t]));
+        const rebItems = pending.map((it) => ({ ...it, topic: topicsById.get(it.topic_id) }));
+        const { placement } = computeRebalance(rebItems, exams, settings, today);
+        const updates = [];
+        for (const it of pending) {
+          const date = placement.get(it.id);
+          if (date && String(it.date).slice(0, 10) !== date) updates.push({ id: it.id, date });
+        }
+        if (updates.length) {
+          await base44.entities.ScheduledItem.bulkUpdate(updates);
+          rebalanced = updates.length;
+        }
+      }
+    }
+
+    return { generated: newItems.length, marked: missedIds.length, rebalanced };
   });
 
 export const rebalancePreview = createServerFn({ method: "POST" })

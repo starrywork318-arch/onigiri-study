@@ -96,8 +96,11 @@ export function priorityFor(topic, maxFrequency, fromISO = todayISO()) {
   return importanceFor(topic?.frequency, maxFrequency) * (1.15 - mastery);
 }
 
-// Anki-style spacing: the better you know a topic the later it starts and the
-// wider it spreads; the more often it is examined the more repetitions it gets.
+// Spread first-coverage across the whole study period (one topic per available
+// study day, in priority order), then add FSRS-spaced follow-ups on the nearest
+// available day. This fills the calendar instead of cramming every topic into
+// the first few days and leaving the rest empty. SM-2/FSRS intervals are
+// preserved — only the day a rep lands on is adjusted to a non-rest day.
 export function buildSchedule(topics = [], examDate, fromISO = todayISO(), options = {}) {
   const studyable = topics.filter((t) => t && !t.is_heading);
   const mustCap = options.mustCap ?? 5;
@@ -106,58 +109,86 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
   const startMs = toMs(fromISO);
   const horizon = examMs == null || startMs == null ? 1 : Math.max(1, Math.round((examMs - startMs) / 86400000));
 
-  const days = Array.from({ length: horizon }, (_, index) => {
-    const date = toISO(startMs + index * 86400000);
-    return { date, label: formatDayLabel(date), reviews: [] };
+  // Rest days are a scheduling preference, not an absolute restriction. Default
+  // to one day per week (Sunday) so the calendar isn't an unbroken wall of study;
+  // callers pass daysOff to override (including [] for "study every day").
+  // Sessions only avoid rest days — nothing is dropped.
+  const daysOffSet = new Set(Array.isArray(options.daysOff) ? options.daysOff : [0]);
+  const allDays = Array.from({ length: horizon }, (_, index) => {
+    const ms = startMs + index * 86400000;
+    const date = toISO(ms);
+    const dow = new Date(ms).getUTCDay();
+    return { date, label: formatDayLabel(date), raw: index, isRest: daysOffSet.has(dow), reviews: [] };
   });
+  const placementDays = allDays.filter((d) => !d.isRest);
+  const studyDays = placementDays.length ? placementDays : allDays;
+  const cap = mustCap + optionalCap;
 
   const maxFrequency = studyable.reduce((max, topic) => Math.max(max, Number(topic?.frequency) || 0), 0);
 
-  studyable.forEach((topic) => {
-    const mastery = masteryFor(topic, fromISO);
-    const dueRecheck = topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0;
-    const priority = priorityFor(topic, maxFrequency, fromISO) + (dueRecheck ? 5 : 0);
-    const importance = importanceFor(topic?.frequency, maxFrequency);
+  const ranked = studyable
+    .map((topic) => {
+      const mastery = masteryFor(topic, fromISO);
+      const dueRecheck = topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0;
+      const priority = priorityFor(topic, maxFrequency, fromISO) + (dueRecheck ? 5 : 0);
+      const importance = importanceFor(topic?.frequency, maxFrequency);
+      let s = Number(topic.stability);
+      let d = Number(topic.difficulty);
+      const hasState = Number.isFinite(s) && s > 0 && Number.isFinite(d);
+      if (!hasState) {
+        const seed = topic.familiarity === "teach" ? 4 : topic.familiarity === "recall" ? 3 : topic.familiarity === "skimmed" ? 2 : 1;
+        s = initStability(seed);
+        d = initDifficulty(seed);
+      }
+      return { topic, priority, mastery, importance, s, d, hasState, dueRecheck };
+    })
+    .sort((a, b) => b.priority - a.priority);
 
-    // FSRS state: use stored S/D, or seed from familiarity on first sight.
-    let s = Number(topic.stability);
-    let d = Number(topic.difficulty);
-    const hasState = Number.isFinite(s) && s > 0 && Number.isFinite(d);
-    if (!hasState) {
-      const seed = topic.familiarity === "teach" ? 4 : topic.familiarity === "recall" ? 3 : topic.familiarity === "skimmed" ? 2 : 1;
-      s = initStability(seed);
-      d = initDifficulty(seed);
-    }
+  // Nearest available (non-rest) study day at/after a raw offset that still has
+  // capacity. Scans forward, then backward as a fallback — never onto a rest day.
+  const placeFrom = (raw) => {
+    const start = Math.max(0, Math.min(raw, horizon - 1));
+    for (let j = start; j < horizon; j++) if (!allDays[j].isRest && allDays[j].reviews.length < cap) return allDays[j];
+    for (let j = start - 1; j >= 0; j--) if (!allDays[j].isRest && allDays[j].reviews.length < cap) return allDays[j];
+    return null;
+  };
 
-    let offset;
-    if (dueRecheck) offset = 0;
-    else if (hasState && topic.recheck_at) offset = Math.min(horizon - 1, Math.max(0, daysUntil(topic.recheck_at, fromISO)));
-    else offset = Math.min(horizon - 1, Math.max(0, Math.round(mastery * 3.5)));
+  // FIRST PASS: one topic per available study day, in priority order (recheck-due
+  // / weak / urgent first). Verified topics keep their FSRS re-verification date.
+  ranked.forEach((item, rank) => {
+    let firstRaw;
+    if (item.dueRecheck) firstRaw = 0;
+    else if (item.hasState && item.topic.recheck_at) firstRaw = Math.min(horizon - 1, Math.max(0, daysUntil(item.topic.recheck_at, fromISO)));
+    else firstRaw = studyDays[Math.min(rank, studyDays.length - 1)].raw;
+    const day = placeFrom(firstRaw);
+    if (!day) return;
+    item.firstRaw = day.raw;
+    day.reviews.push({ topic: item.topic, priority: item.priority, mastery: item.mastery, rep: 0 });
+  });
 
-    const targetReps = 1 + Math.round(importance * 3);
-    let reps = 0;
-    while (offset < horizon && reps < targetReps) {
-      days[offset].reviews.push({ topic, priority, mastery, rep: reps });
-      reps += 1;
-      // simulate a "good" pass at the spaced interval, then advance by the new FSRS interval
+  // FOLLOW-UPS: genuine FSRS spacing from the first rep, landed on the nearest
+  // available study day with capacity. The SM-2/FSRS interval is unchanged.
+  ranked.forEach((item) => {
+    if (item.firstRaw == null) return;
+    let s = item.s;
+    let d = item.d;
+    let raw = item.firstRaw;
+    const targetReps = 1 + Math.round(item.importance * 3);
+    let reps = 1;
+    while (reps < targetReps) {
       s = fsrsReview({ s, d }, 3, nextInterval(s)).s;
-      offset += nextInterval(s);
-    }
-    if (reps === 0 && days.length) {
-      days[Math.min(Math.round(offset), days.length - 1)].reviews.push({ topic, priority, mastery, rep: 0 });
-    }
-  });
-
-  days.forEach((day, index) => {
-    day.reviews.sort((a, b) => b.priority - a.priority);
-    const overflow = day.reviews.splice(mustCap + optionalCap);
-    if (overflow.length) {
-      const target = days[index + 1] || days[index];
-      target.reviews.push(...overflow);
+      raw += nextInterval(s);
+      if (raw >= horizon) break;
+      const day = placeFrom(raw);
+      if (!day) break;
+      day.reviews.push({ topic: item.topic, priority: item.priority, mastery: item.mastery, rep: reps });
+      reps += 1;
     }
   });
 
-  return days.map((day) => {
+  allDays.forEach((day) => day.reviews.sort((a, b) => b.priority - a.priority));
+
+  return allDays.map((day) => {
     const ordered = [...day.reviews].sort((a, b) => b.priority - a.priority);
     // Manual Must/Optional override: forced topics are placed first, then the
     // automatic 60/40 split runs over the remaining (auto) topics.
