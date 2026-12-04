@@ -11,20 +11,28 @@ export default function SeasonItem({ item, color, compact, onDone }) {
 
   if (compact) {
     return (
-      <Link
-        to="/topics/$topicId"
-        params={{ topicId: item.topic.id }}
-        className="block rounded-lg border border-[#EFE7D9] bg-white px-2 py-1.5 transition-colors hover:bg-[#F7F1E6]"
-      >
-        <div className="flex items-center gap-1.5">
-          {dot}
-          <span className="truncate text-[11px] font-medium text-[#1E2A24]">{item.topic.title}</span>
-        </div>
-        <div className="mt-0.5 flex items-center justify-between text-[9.5px] text-[#A9A296]">
-          <span className="truncate">{item.exam?.name || ""}</span>
-          <span className="font-mono">~{mins}m</span>
-        </div>
-      </Link>
+      <div className="flex items-center gap-1.5 rounded-lg border border-[#EFE7D9] bg-white px-2 py-1.5 transition-colors hover:bg-[#F7F1E6]">
+        {dot}
+        <Link
+          to="/topics/$topicId"
+          params={{ topicId: item.topic.id }}
+          className="min-w-0 flex-1 truncate text-[11px] font-medium text-[#1E2A24]"
+        >
+          {item.topic.title}
+        </Link>
+        {item.kind === "completed" && <Check className="h-3 w-3 shrink-0 text-emerald-600" strokeWidth={2.4} />}
+        {canDone && (
+          <button
+            type="button"
+            title="Mark done"
+            onClick={() => onDone(item.item_id)}
+            className="grid h-5 w-5 shrink-0 place-items-center rounded bg-[#E8F0E9] text-[#2E4739] transition-colors hover:bg-[#DCE8DE]"
+          >
+            <Check className="h-3 w-3" strokeWidth={2.4} />
+          </button>
+        )}
+        <span className="font-mono text-[9.5px] text-[#A9A296]">~{mins}m</span>
+      </div>
     );
   }
 

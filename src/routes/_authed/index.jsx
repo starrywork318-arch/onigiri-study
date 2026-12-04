@@ -1,13 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ArrowRight, Brain, MessageSquareQuote, Timer } from "lucide-react";
-import { base44 } from "@/api/base44Client";
-import { asList } from "@/lib/list";
-import { buildSchedule, daysUntil, formatLongDate, todayISO } from "@/lib/scheduler";
+import { ArrowRight, Brain, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
+import { daysUntil, formatLongDate, todayISO } from "@/lib/scheduler";
+import { useTodayPlan } from "@/lib/useTodayPlan";
 import TodayGadget from "@/components/TodayGadget";
 import ExamDialog from "@/components/ExamDialog";
+import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
 
 export const Route = createFileRoute("/_authed/")({
+  ssr: false,
+  head: () => ({ meta: [{ title: "Today" }] }),
   component: TodayPage,
 });
 
@@ -33,37 +34,14 @@ const METHODS = [
 ];
 
 function TodayPage() {
-  const [state, setState] = useState({ loading: true, exams: [], topics: [] });
-
-  useEffect(() => {
-    let alive = true;
-    Promise.all([
-      base44.entities.Exam.list({ sort: "exam_date" }),
-      base44.entities.Topic.list({ sort: "-created_date", limit: 500 }),
-    ])
-      .then(([exams, topics]) => {
-        if (!alive) return;
-        setState({ loading: false, exams: asList(exams), topics: asList(topics) });
-      })
-      .catch(() => {
-        if (alive) setState({ loading: false, exams: [], topics: [] });
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
+  const plan = useTodayPlan();
   const today = todayISO();
-  const exam = state.exams
-    .filter((item) => item.exam_date && daysUntil(item.exam_date, today) >= 0)
-    .sort((a, b) => String(a.exam_date).localeCompare(String(b.exam_date)))[0];
+  const exam = plan.exam;
 
-  const topics = exam ? state.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
-  const schedule = exam ? buildSchedule(topics, exam.exam_date, today) : [];
-  const block = schedule[0];
-
+  const topics = exam ? plan.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
   const covered = topics.filter((topic) => topic.familiarity !== "never").length;
   const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
+  const color = plan.colors?.get(exam?.id) || "#2E4739";
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
@@ -86,7 +64,7 @@ function TodayPage() {
         </Link>
       </div>
 
-      {state.loading ? (
+      {plan.loading ? (
         <div className="mt-8 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
@@ -103,88 +81,108 @@ function TodayPage() {
           </div>
         </div>
       ) : (
-        <div className="mt-8 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-          <TodayGadget
-            dateLabel={formatLongDate(today)}
-            examLabel={[exam.course_code, exam.name].filter(Boolean).join(" · ")}
-            examId={exam.id}
-            daysLeft={daysUntil(exam.exam_date, today)}
-            must={block?.must.map((item) => item.topic) || []}
-            optional={block?.optional.map((item) => item.topic) || []}
-          />
-
-          <div className="flex flex-col gap-5">
-            <section className="rounded-[26px] border border-[#E2D8C7] bg-[#FFFDF9] p-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">Next exam</p>
-              <p className="mt-2 font-heading text-[22px] font-semibold leading-tight text-[#1E2A24]">
-                {exam.name}
+        <>
+          {plan.missedCount > 0 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+              <Sparkles className="h-4 w-4 text-amber-700" strokeWidth={1.9} />
+              <p className="text-[12.5px] text-amber-800">
+                You missed <span className="font-semibold">{plan.missedCount}</span> item{plan.missedCount === 1 ? "" : "s"} over {plan.missedDays.size} day{plan.missedDays.size === 1 ? "" : "s"}. Rebalance?
               </p>
-              <p className="mt-1 text-[12px] text-[#8A867C]">
-                {[exam.course_code, exam.semester, formatLongDate(exam.exam_date)].filter(Boolean).join(" · ")}
-                {exam.exam_time ? `, ${exam.exam_time}` : ""}
-              </p>
-
-              <div className="mt-5 space-y-3">
-                <div>
-                  <div className="flex justify-between text-[11px] text-[#6B6A60]">
-                    <span>Syllabus started</span>
-                    <span className="font-mono">
-                      {covered} / {topics.length} topics
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
-                    <div
-                      className="h-full rounded-full bg-[#2E4739]"
-                      style={{ width: `${topics.length ? (covered / topics.length) * 100 : 0}%` }}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <div className="flex justify-between text-[11px] text-[#6B6A60]">
-                    <span>Verified as “can teach it”</span>
-                    <span className="font-mono">{teachable} topics</span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
-                    <div
-                      className="h-full rounded-full bg-[#E2705A]"
-                      style={{ width: `${topics.length ? (teachable / topics.length) * 100 : 0}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <Link
-                to="/exams/$examId"
-                params={{ examId: exam.id }}
-                className="mt-5 flex items-center justify-between rounded-2xl border border-[#E9DFCF] px-4 py-2.5 text-[12px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6]"
+              <button
+                type="button"
+                onClick={() => plan.startRebalance("auto-banner")}
+                disabled={plan.busy}
+                className="ml-auto rounded-full bg-[#2E4739] px-3 py-1.5 text-[11.5px] font-semibold text-[#FBF7F0] disabled:opacity-50"
               >
-                Open exam workspace
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-              </Link>
-            </section>
+                Rebalance
+              </button>
+            </div>
+          )}
 
-            <section className="rounded-[26px] border border-[#E2D8C7] bg-white p-5">
-              <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">How it’s ranked</p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
-                  frequency
-                </span>
-                <span className="text-[#B9AE9B]">×</span>
-                <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
-                  familiarity gap
-                </span>
-                <span className="text-[#B9AE9B]">=</span>
-                <span className="rounded-lg bg-[#2E4739] px-2.5 py-1.5 font-mono text-[11px] text-[#FBF7F0]">
-                  priority
-                </span>
-              </div>
-              <p className="mt-3 text-[12px] leading-relaxed text-[#6B6A60]">
-                High-frequency topics you barely know start tomorrow and repeat at growing intervals. Topics you
-                can already teach sit at the back of the queue until closer to the exam.
-              </p>
-            </section>
+          <div className="mt-8 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
+            <TodayGadget
+              dateLabel={formatLongDate(today)}
+              examLabel={[exam.course_code, exam.name].filter(Boolean).join(" · ")}
+              examId={exam.id}
+              daysLeft={daysUntil(exam.exam_date, today)}
+              day={plan.day}
+              onDone={plan.markDone}
+              color={color}
+            />
+
+            <div className="flex flex-col gap-5">
+              <section className="rounded-[26px] border border-[#E2D8C7] bg-[#FFFDF9] p-5">
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">Next exam</p>
+                <p className="mt-2 font-heading text-[22px] font-semibold leading-tight text-[#1E2A24]">
+                  {exam.name}
+                </p>
+                <p className="mt-1 text-[12px] text-[#8A867C]">
+                  {[exam.course_code, exam.semester, formatLongDate(exam.exam_date)].filter(Boolean).join(" · ")}
+                  {exam.exam_time ? `, ${exam.exam_time}` : ""}
+                </p>
+
+                <div className="mt-5 space-y-3">
+                  <div>
+                    <div className="flex justify-between text-[11px] text-[#6B6A60]">
+                      <span>Syllabus started</span>
+                      <span className="font-mono">
+                        {covered} / {topics.length} topics
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
+                      <div
+                        className="h-full rounded-full bg-[#2E4739]"
+                        style={{ width: `${topics.length ? (covered / topics.length) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-[#6B6A60]">
+                      <span>Verified as “can teach it”</span>
+                      <span className="font-mono">{teachable} topics</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
+                      <div
+                        className="h-full rounded-full bg-[#E2705A]"
+                        style={{ width: `${topics.length ? (teachable / topics.length) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <Link
+                  to="/exams/$examId"
+                  params={{ examId: exam.id }}
+                  className="mt-5 flex items-center justify-between rounded-2xl border border-[#E9DFCF] px-4 py-2.5 text-[12px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6]"
+                >
+                  Open exam workspace
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
+                </Link>
+              </section>
+
+              <section className="rounded-[26px] border border-[#E2D8C7] bg-white p-5">
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">How it’s ranked</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
+                    frequency
+                  </span>
+                  <span className="text-[#B9AE9B]">×</span>
+                  <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
+                    familiarity gap
+                  </span>
+                  <span className="text-[#B9AE9B]">=</span>
+                  <span className="rounded-lg bg-[#2E4739] px-2.5 py-1.5 font-mono text-[11px] text-[#FBF7F0]">
+                    priority
+                  </span>
+                </div>
+                <p className="mt-3 text-[12px] leading-relaxed text-[#6B6A60]">
+                  High-frequency topics you barely know start tomorrow and repeat at growing intervals. Topics you
+                  can already teach sit at the back of the queue until closer to the exam.
+                </p>
+              </section>
+            </div>
           </div>
-        </div>
+        </>
       )}
 
       <section className="mt-10">
@@ -208,6 +206,14 @@ function TodayPage() {
           ))}
         </div>
       </section>
+
+      <RebalancePreviewDialog
+        open={plan.previewOpen}
+        onOpenChange={(o) => { if (!o) plan.cancelPreview(); }}
+        preview={plan.preview}
+        onApply={plan.applyPreview}
+        applying={plan.busy}
+      />
     </div>
   );
 }
