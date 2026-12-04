@@ -36,6 +36,7 @@ import SuggestionReview from "@/components/SuggestionReview";
 import UnmatchedQuestions from "@/components/UnmatchedQuestions";
 import BaselinePrompt from "@/components/BaselinePrompt";
 import DrivePicker from "@/components/DrivePicker";
+import ReliableSourcesSection from "@/components/ReliableSourcesSection";
 import { Label, useLabels } from "@/lib/LabelsContext";
 import { toast } from "sonner";
 
@@ -575,6 +576,8 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   onRemove={remove}
                   onOpenReview={() => setReviewOpen(true)}
                 />
+
+                <ReliableSourcesSection examId={examId} onChanged={onChanged} />
 
                 <MaterialSection
                   kind="notes"

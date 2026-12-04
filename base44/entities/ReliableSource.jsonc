@@ -1,0 +1,100 @@
+{
+  "name": "ReliableSource",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this reliable source belongs to"
+    },
+    "title": {
+      "type": "string",
+      "description": "Source title, e.g. 'General Hospital Medicine Guideline 2026'"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "guideline",
+        "professor",
+        "textbook",
+        "notes",
+        "other"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green",
+        "yellow",
+        "gray"
+      ],
+      "default": "guideline",
+      "description": "Hospital/institution guideline, professor's own material, textbook, personal notes, or other."
+    },
+    "file_uri": {
+      "type": "string",
+      "description": "Private storage uri of an uploaded source file (optional if url is set)"
+    },
+    "file_name": {
+      "type": "string",
+      "description": "Original filename of the uploaded file"
+    },
+    "url": {
+      "type": "string",
+      "description": "External URL for the source (optional if a file is uploaded)"
+    },
+    "scope_note": {
+      "type": "string",
+      "description": "Optional scope, e.g. 'Dept of Medicine, General Hospital, 2026 guideline'"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "Inactive sources are skipped by the AI grounding"
+    }
+  },
+  "required": [
+    "exam_id",
+    "title",
+    "type"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

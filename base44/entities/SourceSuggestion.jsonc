@@ -1,0 +1,116 @@
+{
+  "name": "SourceSuggestion",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this suggestion belongs to"
+    },
+    "topic_id": {
+      "type": "string",
+      "description": "Subtopic this candidate source was proposed for"
+    },
+    "candidate_title": {
+      "type": "string",
+      "description": "Title of the proposed reliable source"
+    },
+    "candidate_type": {
+      "type": "string",
+      "enum": [
+        "guideline",
+        "professor",
+        "textbook",
+        "notes",
+        "other"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green",
+        "yellow",
+        "gray"
+      ],
+      "default": "guideline"
+    },
+    "candidate_url": {
+      "type": "string",
+      "description": "Optional URL for the proposed source"
+    },
+    "rationale": {
+      "type": "string",
+      "description": "Why the AI proposed this source for this topic"
+    },
+    "messages": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Chatbox thread: [{role:'user'|'assistant', content}]"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "accepted",
+        "rejected"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "pending",
+      "description": "Pending until the user accepts (adds to reliable sources) or rejects. Rejected candidates are never re-proposed for the same topic."
+    },
+    "created_source_id": {
+      "type": "string",
+      "description": "Id of the ReliableSource created on accept, if any"
+    }
+  },
+  "required": [
+    "exam_id",
+    "topic_id",
+    "candidate_title"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -10,6 +10,7 @@ import RecallPanel from "@/components/RecallPanel";
 import SkimPanel from "@/components/SkimPanel";
 import TopicEditDialog from "@/components/TopicEditDialog";
 import FamiliarityPicker from "@/components/FamiliarityPicker";
+import SourceSuggestionChat from "@/components/SourceSuggestionChat";
 import { Label } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/topics/$topicId")({
@@ -140,6 +141,7 @@ function TopicPage() {
         </div>
       </div>
 
+      <SourceSuggestionChat examId={topic.exam_id} topicId={topic.id} />
       <div className="mt-6 flex gap-1.5 rounded-full border border-[#E2D8C7] bg-white p-1">
         {TABS.map((item) => (
           <button

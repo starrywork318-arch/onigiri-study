@@ -87,12 +87,12 @@ export default function RecallPanel({ topic, onVerified }) {
                   <p className="text-[12px] font-medium text-[#1E2A24]">
                     {index + 1}. {question.question}
                   </p>
-                  {question.source && question.source !== "supplementary" && (
-                    <p className="mt-0.5 font-mono text-[9.5px] text-[#A9A296]">
-                      {question.source === "past_paper" ? `past paper · ${question.source_file}` : `notes · ${question.source_file}`}
+                  {question.source && (
+                    <p className={`mt-0.5 font-mono text-[9.5px] ${question.source === "reliable" ? "text-[#2E4739]" : question.source === "notes" ? "text-[#A9A296]" : "text-[#C2533B]"}`}>
+                      {question.source === "reliable" ? `reliable source · ${question.source_title || ""}` : question.source === "notes" ? `notes · ${question.source_file || ""}` : "unverified — not grounded in your sources"}
                     </p>
                   )}
-                  {question.source === "past_paper" && question.original_question && (
+                  {question.original_question && (
                     <p className="mt-0.5 text-[10.5px] italic text-[#8A867C]">&ldquo;{String(question.original_question).slice(0, 120)}&rdquo;</p>
                   )}
                   <input

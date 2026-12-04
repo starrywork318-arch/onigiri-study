@@ -5,6 +5,7 @@ import { asList } from "@/lib/list";
 import { applyRecheck, dropLevel, buildSchedule, daysUntil, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
+import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -131,7 +132,8 @@ async function groundingFiles(base44, examId, topic) {
   if (topic?.source_material_id) {
     notes.sort((a, b) => (a.id === topic.source_material_id ? -1 : b.id === topic.source_material_id ? 1 : 0));
   }
-  return { papers, notes };
+  const reliableSources = asList(await base44.entities.ReliableSource.filter({ exam_id: examId })).filter((s) => s.active);
+  return { reliableSources, notes, papers };
 }
 
 // Recompute every non-manual subtopic's frequency as the sum of its per-paper
@@ -583,15 +585,18 @@ export const generateRecallQuiz = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     const topic = await base44.entities.Topic.get(data.topicId);
     const exam = await base44.entities.Exam.get(topic.exam_id);
-    const { papers, notes } = await groundingFiles(base44, topic.exam_id, topic);
-    const paperUris = papers.slice(0, 4).map((m) => m.file_uri);
+    const { reliableSources, notes } = await groundingFiles(base44, topic.exam_id, topic);
+    const reliableUris = reliableSources.filter((s) => s.file_uri).map((s) => s.file_uri);
+    const reliableNames = reliableSources.map((s) => s.title).join(", ") || "(none)";
     const noteUris = notes.slice(0, 3).map((m) => m.file_uri);
-    const paperNames = papers.map((m) => m.file_name).join(", ") || "(none)";
     const noteNames = notes.map((m) => m.file_name).join(", ") || "(none)";
+    // Past papers contribute ONLY question text (never answers/mark schemes).
+    const paperQuestions = await extractPastPaperQuestions(base44, topic.exam_id, topic);
+    const paperQList = paperQuestions.length ? paperQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n") : "(none available for this topic)";
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `${topicContext(topic, exam)}\n\nGrounding for THIS exam:\n- Past papers available: ${paperNames}\n- Notes/source materials available: ${noteNames}\n\nWrite exactly 40 short-answer recall questions for THIS topic, drawn FIRST from the topic's actual past-paper questions wherever they exist.\nRules:\n- Read the attached past papers. For every question in those papers that tests THIS topic (by meaning), turn it into a short-answer recall question (rephrase to short-answer form if it is not already). Use the real past-paper question as the basis — do not invent a different question for it.\n- If fewer than 40 real past-paper questions exist for this topic, fill the rest from the attached notes/source material for this topic. Mark those "source": "supplementary".\n- A question drawn from a past paper gets "source": "past_paper", "source_file": that paper's file name, and "original_question": the past-paper question text you used (or a short quote up to 40 words).\n- A question drawn from the notes gets "source": "notes" and "source_file": the notes file name.\n- Each question tests one fact and is answerable in under 25 words.\n- "answer": the model answer, max 20 words, taken from the attached notes/source material — NOT your own unguided knowledge. If the sources do not cover it, say so in "answer" and set "source": "supplementary".\n- Number them 1 to 40 in "id". Spread difficulty; no duplicate questions.`,
-      file_urls: [...paperUris, ...noteUris],
+      prompt: `${topicContext(topic, exam)}\n\nGrounding priority for ANSWERS (use in this order):\n1. Active reliable sources (attached): ${reliableNames}\n2. Your uploaded notes (attached): ${noteNames}\n3. General knowledge — only as a last resort, and you MUST tag that question "source": "unverified".\nNEVER use any answer, mark scheme, or model solution from a past-paper file. Past papers are only a source of question wording.\n\nPast-paper questions already known to test this topic (use these as question wording where they fit, rephrased to short-answer form):\n${paperQList}\n\nWrite exactly 40 short-answer recall questions for THIS topic.\nRules:\n- Where a past-paper question above fits, base the question wording on it (set "original_question" to that wording). Otherwise write a new question.\n- "answer": the model answer, max 20 words, taken from the attached reliable sources first, then the notes. If neither covers it, use general knowledge and set "source": "unverified".\n- "source": "reliable" if the answer comes from a reliable source (also set "source_title" to that source's title), "notes" if from your notes (set "source_file" to the notes file name), "unverified" if from general knowledge.\n- Each question tests one fact and is answerable in under 25 words. Number them 1 to 40 in "id". Spread difficulty; no duplicate questions.\n- If you notice a sub-area where guidance is commonly locality- or professor-specific (e.g. a management protocol, dosing regimen, diagnostic cutoff) AND it is not covered by the attached reliable sources or notes, return one "guidance_gap" object: { "suggested_source_title", "suggested_source_type" (guideline/professor/textbook/notes/other), "suggested_source_url" (optional), "rationale" }. Otherwise omit it.`,
+      file_urls: [...reliableUris, ...noteUris],
       response_json_schema: {
         type: "object",
         properties: {
@@ -603,11 +608,21 @@ export const generateRecallQuiz = createServerFn({ method: "POST" })
                 id: { type: "number" },
                 question: { type: "string" },
                 answer: { type: "string" },
-                source: { type: "string", enum: ["past_paper", "notes", "supplementary"] },
+                source: { type: "string", enum: ["reliable", "notes", "unverified"] },
+                source_title: { type: "string" },
                 source_file: { type: "string" },
                 original_question: { type: "string" },
               },
               required: ["id", "question", "answer", "source"],
+            },
+          },
+          guidance_gap: {
+            type: "object",
+            properties: {
+              suggested_source_title: { type: "string" },
+              suggested_source_type: { type: "string" },
+              suggested_source_url: { type: "string" },
+              rationale: { type: "string" },
             },
           },
         },
@@ -621,12 +636,15 @@ export const generateRecallQuiz = createServerFn({ method: "POST" })
         id: index + 1,
         question: String(item.question || "").slice(0, 500),
         answer: String(item.answer || "").slice(0, 400),
-        source: ["past_paper", "notes", "supplementary"].includes(item.source) ? item.source : "supplementary",
+        source: ["reliable", "notes", "unverified"].includes(item.source) ? item.source : "unverified",
+        source_title: String(item.source_title || "").slice(0, 200),
         source_file: String(item.source_file || "").slice(0, 200),
         original_question: String(item.original_question || "").slice(0, 500),
       }));
-
-    return { questions, topicTitle: topic.title, grounding: { papers: papers.length, notes: notes.length, usedPaperFiles: paperUris.length, usedNoteFiles: noteUris.length } };
+    if (result?.guidance_gap) {
+      await maybeCreateSourceSuggestion(base44, topic.exam_id, topic, result.guidance_gap).catch(() => {});
+    }
+    return { questions, topicTitle: topic.title, grounding: { reliableSources: reliableSources.length, notes: notes.length, paperQuestions: paperQuestions.length } };
   });
 
 export const gradeRecallQuiz = createServerFn({ method: "POST" })
@@ -650,12 +668,13 @@ export const gradeRecallQuiz = createServerFn({ method: "POST" })
       student_answer: data.answers[index] || "",
     }));
 
-    const { notes } = await groundingFiles(base44, topic.exam_id, topic);
+    const { reliableSources, notes } = await groundingFiles(base44, topic.exam_id, topic);
+    const reliableUris = reliableSources.filter((s) => s.file_uri).map((s) => s.file_uri);
     const noteUris = notes.slice(0, 3).map((m) => m.file_uri);
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `${topicContext(topic, exam)}\n\nGrade the student's short answers against the topic's uploaded notes (attached). Mark an answer correct only if it contains the required fact or an unambiguous equivalent supported by those notes; ignore spelling slips and extra detail. An empty answer is incorrect. Where the notes disagree with the model answer, prefer the notes.\n\n${JSON.stringify(pairs)}`,
-      file_urls: noteUris,
+      prompt: `${topicContext(topic, exam)}\n\nGrade the student's short answers. Ground truth priority: (1) the attached reliable sources, then (2) the attached notes. Mark an answer correct only if it contains the required fact or an unambiguous equivalent supported by those sources; ignore spelling slips and extra detail. An empty answer is incorrect. NEVER consult any past-paper answer or mark scheme — past papers are not ground truth. Where the sources disagree with the model answer, prefer the sources.\n\n${JSON.stringify(pairs)}`,
+      file_urls: [...reliableUris, ...noteUris],
       response_json_schema: {
         type: "object",
         properties: {
@@ -736,11 +755,13 @@ export const teachTurn = createServerFn({ method: "POST" })
       .map((message) => `${message.role === "user" ? "Student" : "You"}: ${message.content}`)
       .join("\n");
 
-    const { papers, notes } = await groundingFiles(base44, topic.exam_id, topic);
-    const file_urls = [...papers.slice(0, 4).map((m) => m.file_uri), ...notes.slice(0, 3).map((m) => m.file_uri)];
+    const { reliableSources, notes } = await groundingFiles(base44, topic.exam_id, topic);
+    const file_urls = [...reliableSources.filter((s) => s.file_uri).map((s) => s.file_uri), ...notes.slice(0, 3).map((m) => m.file_uri)];
+    const paperQuestions = await extractPastPaperQuestions(base44, topic.exam_id, topic);
+    const pqLine = paperQuestions.length ? paperQuestions.map((q) => `- ${q}`).join("\n") : "(none)";
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `You are a first-year university student who has NOT studied this topic. The student is teaching it to you so you can check their understanding.\n\n${topicContext(topic, exam)}\n\nYou have access to this topic's actual past-paper questions and uploaded notes (attached). Use them to ask the student the kind of question a real exam would ask for this topic, and to notice when their explanation would not let a peer answer those questions.\n\nRules:\n- Stay in character as a curious, slightly confused learner.\n- Reply in 1-2 short sentences and end with exactly one specific question about the content just explained.\n- Never lecture, never correct them with facts they have not mentioned, never give the answer away.\n- If they have not explained anything yet, ask them to explain the topic from the start.\n\nConversation so far:\n${transcript || "(nothing yet)"}\n\nYour reply:`,
+      prompt: `You are a first-year university student who has NOT studied this topic. The student is teaching it to you so you can check their understanding.\n\n${topicContext(topic, exam)}\n\nYou have the topic's reliable sources and uploaded notes (attached), and these real past-paper questions for the topic (text only — no answers):\n${pqLine}\nUse the past-paper questions to ask the student the kind of question a real exam would ask, and to notice when their explanation would not let a peer answer those questions. Do NOT look up or reveal any mark-scheme answer.\n\nRules:\n- Stay in character as a curious, slightly confused learner.\n- Reply in 1-2 short sentences and end with exactly one specific question about the content just explained.\n- Never lecture, never correct them with facts they have not mentioned, never give the answer away.\n- If they have not explained anything yet, ask them to explain the topic from the start.\n\nConversation so far:\n${transcript || "(nothing yet)"}\n\nYour reply:`,
       file_urls,
     });
 
@@ -767,11 +788,13 @@ export const evaluateTeach = createServerFn({ method: "POST" })
       .map((message) => `${message.role === "user" ? "Student" : "Learner"}: ${message.content}`)
       .join("\n");
 
-    const { papers, notes } = await groundingFiles(base44, topic.exam_id, topic);
-    const file_urls = [...papers.slice(0, 4).map((m) => m.file_uri), ...notes.slice(0, 3).map((m) => m.file_uri)];
+    const { reliableSources, notes } = await groundingFiles(base44, topic.exam_id, topic);
+    const file_urls = [...reliableSources.filter((s) => s.file_uri).map((s) => s.file_uri), ...notes.slice(0, 3).map((m) => m.file_uri)];
+    const paperQuestions = await extractPastPaperQuestions(base44, topic.exam_id, topic);
+    const pqLine = paperQuestions.length ? paperQuestions.map((q) => `- ${q}`).join("\n") : "(none)";
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-      prompt: `Judge whether a university student can teach this topic well enough to be considered "familiar enough to teach".\n\n${topicContext(topic, exam)}\n\nYou have this topic's actual past-paper questions and uploaded notes (attached). Judge the explanation against those real exam questions: would a peer who only heard this explanation be able to answer them?\n\nTranscript of the student explaining it to a learner:\n${transcript}\n\nPass only if the explanation is accurate, covers the core mechanisms and terminology, and would let a peer answer an exam question on it. Be strict but fair.\n"score" is 0-100. "strengths" and "gaps" are 1-3 short bullets each. "verdict" is 1-2 sentences addressed to the student.`,
+      prompt: `Judge whether a university student can teach this topic well enough to be considered "familiar enough to teach".\n\n${topicContext(topic, exam)}\n\nGround truth priority for your judgement: (1) the attached reliable sources, then (2) the attached notes. NEVER treat any past-paper answer or mark scheme as ground truth. These are the topic's real past-paper questions (text only, no answers) — judge whether the student's explanation would let a peer answer them:\n${pqLine}\n\nTranscript of the student explaining it to a learner:\n${transcript}\n\nPass only if the explanation is accurate, covers the core mechanisms and terminology, and would let a peer answer an exam question on it. Be strict but fair.\n"score" is 0-100. "strengths" and "gaps" are 1-3 short bullets each. "verdict" is 1-2 sentences addressed to the student, and must state whether your judgement relied on a reliable source, the notes, or was unverified (not grounded in the user's sources).`,
       file_urls,
       response_json_schema: {
         type: "object",
