@@ -1120,14 +1120,60 @@ export const importDriveFiles = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    const { accessToken } = await base44.asServiceRole.connectors.getConnection("googledrive");
+    // Stage-by-stage trace. console.log lands in app Logs (dashboard → Logs) so a
+    // future import failure can be diagnosed without guessing. No tokens or file
+    // contents are ever logged.
+    const log = [];
+    const pushLog = (entry) => {
+      const line = { t: new Date().toISOString(), ...entry };
+      log.push(line);
+      console.log(`[importDriveFiles] ${JSON.stringify(line)}`);
+    };
+    pushLog({ stage: "start", examId: data.examId, itemCount: data.items.length, kind: data.kind, isSource: !!data.isSource });
+
+    const reasonFromStatus = (status) => {
+      if (status === 401) return "Google Drive authentication expired";
+      if (status === 403) return "Insufficient permission to access file";
+      if (status === 404) return "File no longer available in Drive";
+      if (status === 410) return "File link expired";
+      return `Drive request failed (${status})`;
+    };
+
+    // Auth stage — shared Drive connector (builder's account).
+    let accessToken;
+    try {
+      const conn = await base44.asServiceRole.connectors.getConnection("googledrive");
+      accessToken = conn?.accessToken;
+    } catch (e) {
+      pushLog({ stage: "auth", ok: false, reason: String(e?.message || e).slice(0, 120) });
+    }
+    if (!accessToken) {
+      pushLog({ stage: "auth", ok: false });
+      return {
+        imported: [],
+        failed: data.items.map((i) => ({ name: i.name, fileId: i.fileId, reason: "Google Drive authentication expired" })),
+        duplicate: [], skipped: [], limitMB: Math.round(DRIVE_MAX_BYTES / 1048576), log,
+      };
+    }
+    pushLog({ stage: "auth", ok: true });
+    const auth = { Authorization: `Bearer ${accessToken}` };
+
     const imported = [];
-    const skipped = [];
+    const failed = []; // recoverable per-file failures (retryable)
+    const duplicate = [];
+    const skipped = []; // not retried: over limit / unsupported
+
     for (const item of data.items) {
+      pushLog({ stage: "item", fileId: item.fileId, name: item.name, mimeType: item.mimeType, size: item.size });
+
+      // Size guard — buffered download/upload must fit Workers memory, so keep the cap.
       if (item.size && item.size > DRIVE_MAX_BYTES) {
-        skipped.push({ name: item.name, reason: `over ${Math.round(DRIVE_MAX_BYTES / 1048576)}MB` });
+        const reason = `File too large (over ${Math.round(DRIVE_MAX_BYTES / 1048576)}MB)`;
+        skipped.push({ name: item.name, fileId: item.fileId, reason });
+        pushLog({ stage: "size-check", ok: false, reason });
         continue;
       }
+
       let buf;
       let storedName = item.name;
       let storedType = item.mimeType || "application/octet-stream";
@@ -1135,71 +1181,90 @@ export const importDriveFiles = createServerFn({ method: "POST" })
         let dlUrl;
         if (item.mimeType && item.mimeType.startsWith("application/vnd.google-apps.")) {
           // Native Google Docs/Sheets/Slides can't be fetched with alt=media — export to PDF.
-          const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?fields=exportLinks`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-          });
+          const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?fields=exportLinks`, { headers: auth });
+          pushLog({ stage: "export-meta", fileId: item.fileId, ok: metaRes.ok, status: metaRes.status });
           if (!metaRes.ok) {
-            skipped.push({ name: item.name, reason: `metadata failed (${metaRes.status})` });
+            failed.push({ name: item.name, fileId: item.fileId, reason: `Document conversion failed — ${reasonFromStatus(metaRes.status)}` });
             continue;
           }
           const links = (await metaRes.json()).exportLinks || {};
           dlUrl = links["application/pdf"] || Object.values(links)[0];
-          if (dlUrl) {
-            storedType = "application/pdf";
-            storedName = item.name.toLowerCase().endsWith(".pdf") ? item.name : `${item.name}.pdf`;
+          if (!dlUrl) {
+            failed.push({ name: item.name, fileId: item.fileId, reason: "Unsupported Google document format" });
+            continue;
           }
+          storedType = "application/pdf";
+          storedName = item.name.toLowerCase().endsWith(".pdf") ? item.name : `${item.name}.pdf`;
         } else {
           dlUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?alt=media`;
         }
-        if (!dlUrl) {
-          skipped.push({ name: item.name, reason: "no download link" });
-          continue;
-        }
-        const res = await fetch(dlUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+        const res = await fetch(dlUrl, { headers: auth });
+        pushLog({ stage: "download", fileId: item.fileId, ok: res.ok, status: res.status });
         if (!res.ok) {
-          skipped.push({ name: item.name, reason: `download failed (${res.status})` });
+          failed.push({ name: item.name, fileId: item.fileId, reason: `File download failed — ${reasonFromStatus(res.status)}` });
           continue;
         }
         buf = await res.arrayBuffer();
-      } catch {
-        skipped.push({ name: item.name, reason: "download failed" });
+        pushLog({ stage: "downloaded", fileId: item.fileId, bytes: buf.byteLength });
+      } catch (e) {
+        pushLog({ stage: "download", fileId: item.fileId, ok: false, reason: String(e?.message || e).slice(0, 120) });
+        failed.push({ name: item.name, fileId: item.fileId, reason: "File download failed" });
         continue;
       }
+
       let hash;
       try {
         const digest = await crypto.subtle.digest("SHA-256", buf);
         hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-      } catch {
-        skipped.push({ name: item.name, reason: "could not hash" });
+      } catch (e) {
+        pushLog({ stage: "hash", fileId: item.fileId, ok: false, reason: String(e?.message || e).slice(0, 120) });
+        failed.push({ name: item.name, fileId: item.fileId, reason: "Could not compute content hash" });
         continue;
       }
+
+      // Duplicate detection — same pathway as browser uploads (content_hash on Material).
       const dup = asList(await base44.entities.Material.filter({ exam_id: data.examId, content_hash: hash }));
       if (dup.length) {
-        skipped.push({ name: item.name, reason: "duplicate" });
+        duplicate.push({ name: item.name, fileId: item.fileId });
+        pushLog({ stage: "duplicate", fileId: item.fileId, ok: true });
         continue;
       }
+
       let file_uri;
       try {
         const file = new File([buf], storedName, { type: storedType });
         const up = await base44.asServiceRole.integrations.Core.UploadPrivateFile({ file });
         file_uri = up.file_uri;
-      } catch {
-        skipped.push({ name: item.name, reason: "could not store" });
+        pushLog({ stage: "store", fileId: item.fileId, ok: true });
+      } catch (e) {
+        pushLog({ stage: "store", fileId: item.fileId, ok: false, reason: String(e?.message || e).slice(0, 120) });
+        failed.push({ name: item.name, fileId: item.fileId, reason: "Could not store file" });
         continue;
       }
-      const material = await base44.entities.Material.create({
-        exam_id: data.examId,
-        kind: data.kind,
-        file_uri,
-        file_name: storedName,
-        file_type: storedType,
-        size: buf.byteLength,
-        content_hash: hash,
-        parse_status: "pending",
-        origin: "drive",
-        ...(data.isSource ? { is_source: true, source_tier: data.tier || "additional" } : {}),
-      });
-      imported.push({ materialId: material.id, file_name: item.name });
+
+      // Same Material record pathway as a normal upload — user-scoped create, origin "drive".
+      try {
+        const material = await base44.entities.Material.create({
+          exam_id: data.examId,
+          kind: data.kind,
+          file_uri,
+          file_name: storedName,
+          file_type: storedType,
+          size: buf.byteLength,
+          content_hash: hash,
+          parse_status: "pending",
+          origin: "drive",
+          drive_file_id: item.fileId,
+          ...(data.isSource ? { is_source: true, source_tier: data.tier || "additional" } : {}),
+        });
+        imported.push({ materialId: material.id, file_name: item.name, fileId: item.fileId });
+        pushLog({ stage: "material", fileId: item.fileId, ok: true, materialId: material.id });
+      } catch (e) {
+        pushLog({ stage: "material", fileId: item.fileId, ok: false, reason: String(e?.message || e).slice(0, 120) });
+        failed.push({ name: item.name, fileId: item.fileId, reason: "Could not create material record" });
+      }
     }
-    return { imported, skipped, limitMB: Math.round(DRIVE_MAX_BYTES / 1048576) };
+
+    pushLog({ stage: "done", imported: imported.length, failed: failed.length, duplicate: duplicate.length, skipped: skipped.length });
+    return { imported, failed, duplicate, skipped, limitMB: Math.round(DRIVE_MAX_BYTES / 1048576), log };
   });

@@ -74,6 +74,10 @@
       "default": "upload",
       "description": "Where the file came from: a direct browser upload or a Google Drive import"
     },
+    "drive_file_id": {
+      "type": "string",
+      "description": "Original Google Drive file id, kept only for files imported from Drive"
+    },
     "parse_status": {
       "type": "string",
       "enum": [

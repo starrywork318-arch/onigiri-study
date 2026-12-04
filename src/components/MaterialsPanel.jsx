@@ -237,9 +237,12 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     else if (kind === "past_paper") uploadPapers(fileList);
   };
 
-  const importFromDrive = async (items) => {
-    if (!drivePicker || !items.length) return;
-    const { kind, isSource, tier } = drivePicker;
+  // Core import routine, separated from the picker so a "Retry failed" action can
+  // re-run only the failed items with the same kind/isSource/tier, without re-importing
+  // the successful ones. One failed file never blocks the rest — the server function
+  // processes each item independently and returns a structured per-item result.
+  const runDriveImport = async (items, kind, isSource, tier) => {
+    if (!items.length) return;
     setUploading(isSource ? "source" : kind);
     try {
       const res = await importDriveFiles({ data: { examId, kind, isSource, tier, items } });
@@ -253,18 +256,43 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
         }
       }
       await reload();
-      if (res.imported.length) toast.success(`${res.imported.length} file${res.imported.length === 1 ? "" : "s"} imported from Drive.`);
-      const dup = res.skipped.filter((s) => s.reason === "duplicate");
-      const over = res.skipped.filter((s) => /over/.test(s.reason));
-      const other = res.skipped.filter((s) => s.reason !== "duplicate" && !/over/.test(s.reason));
-      if (dup.length) toast(`${dup.length} duplicate${dup.length === 1 ? "" : "s"} skipped`, { description: `${dup.map((s) => s.name).join(", ")} (already uploaded)` });
-      if (over.length) toast.error(`${over.length} file${over.length === 1 ? "" : "s"} over the ${res.limitMB}MB Drive limit`, { description: over.map((s) => s.name).join(", ") });
-      if (other.length) toast.error(`${other.length} file${other.length === 1 ? "" : "s"} couldn't be imported`, { description: other.map((s) => `${s.name}: ${s.reason}`).join(", ") });
+
+      // Import summary: imported / awaiting AI / duplicates / skipped / failed.
+      const awaiting = isSource ? res.imported.length : 0;
+      if (res.imported.length)
+        toast.success(
+          `${res.imported.length} file${res.imported.length === 1 ? "" : "s"} imported from Drive${awaiting ? ` · ${awaiting} queued for AI` : ""}`,
+        );
+      if (res.duplicate.length)
+        toast(`${res.duplicate.length} duplicate${res.duplicate.length === 1 ? "" : "s"} skipped`, {
+          description: `${res.duplicate.map((s) => s.name).join(", ")} (already imported)`,
+        });
+      if (res.skipped.length)
+        toast.error(`${res.skipped.length} file${res.skipped.length === 1 ? "" : "s"} skipped`, {
+          description: res.skipped.map((s) => `${s.name}: ${s.reason}`).join(", "),
+        });
+      if (res.failed.length) {
+        const retryItems = res.failed.map((f) => {
+          const orig = items.find((i) => i.fileId === f.fileId) || {};
+          return { fileId: f.fileId, name: f.name, size: orig.size, mimeType: orig.mimeType };
+        });
+        toast.error(`${res.failed.length} file${res.failed.length === 1 ? "" : "s"} couldn't be imported`, {
+          description: res.failed.map((f) => `${f.name}: ${f.reason}`).join(", "),
+          duration: 12000,
+          action: { label: "Retry failed", onClick: () => runDriveImport(retryItems, kind, isSource, tier) },
+        });
+      }
     } catch {
-      toast.error("Drive import failed.");
+      toast.error("Drive import failed. Check your connection and try again.");
     } finally {
       setUploading(null);
     }
+  };
+
+  const importFromDrive = async (items) => {
+    if (!drivePicker || !items.length) return;
+    const { kind, isSource, tier } = drivePicker;
+    await runDriveImport(items, kind, isSource, tier);
   };
 
   const reparse = async (material) => {
