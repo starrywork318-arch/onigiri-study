@@ -1,0 +1,63 @@
+import { Link } from "@tanstack/react-router";
+import { Check, Clock, AlertCircle } from "lucide-react";
+
+const MINS = { must: 25, optional: 15, recheck: 10, completed: 20, missed: 15 };
+
+export default function SeasonItem({ item, color, compact }) {
+  if (!item || !item.topic) return null;
+  const mins = MINS[item.kind] || 15;
+  const dot = <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color || "#2E4739" }} />;
+
+  if (compact) {
+    return (
+      <Link
+        to="/topics/$topicId"
+        params={{ topicId: item.topic.id }}
+        className="block rounded-lg border border-[#EFE7D9] bg-white px-2 py-1.5 transition-colors hover:bg-[#F7F1E6]"
+      >
+        <div className="flex items-center gap-1.5">
+          {dot}
+          <span className="truncate text-[11px] font-medium text-[#1E2A24]">{item.topic.title}</span>
+        </div>
+        <div className="mt-0.5 flex items-center justify-between text-[9.5px] text-[#A9A296]">
+          <span className="truncate">{item.exam?.name || ""}</span>
+          <span className="font-mono">~{mins}m</span>
+        </div>
+      </Link>
+    );
+  }
+
+  return (
+    <Link
+      to="/topics/$topicId"
+      params={{ topicId: item.topic.id }}
+      className="block rounded-xl border border-[#EFE7D9] bg-white px-3 py-2.5 transition-colors hover:bg-[#F7F1E6]"
+    >
+      <div className="flex items-center gap-2">
+        {dot}
+        <span className="truncate text-[13px] font-medium text-[#1E2A24]">{item.topic.title}</span>
+        <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-[#8A867C]">
+          <Clock className="h-3 w-3" strokeWidth={1.8} />
+          ~{mins}m
+        </span>
+      </div>
+      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#8A867C]">
+        <span className="truncate">{item.heading || "Ungrouped"}</span>
+        <span className="text-[#C7BFAE]">·</span>
+        <span className="truncate" style={{ color: color || "#2E4739" }}>
+          {item.exam?.name || ""}
+        </span>
+      </div>
+      {item.kind === "completed" && (
+        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-700">
+          <Check className="h-3 w-3" strokeWidth={2.2} /> done
+        </span>
+      )}
+      {item.kind === "missed" && (
+        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9.5px] font-medium text-rose-700">
+          <AlertCircle className="h-3 w-3" strokeWidth={2.2} /> missed
+        </span>
+      )}
+    </Link>
+  );
+}
