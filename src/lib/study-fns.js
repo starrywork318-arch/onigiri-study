@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
-import { applyRecheck } from "@/lib/scheduler";
+import { applyRecheck, dropLevel } from "@/lib/scheduler";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -208,9 +208,13 @@ export const gradeRecallQuiz = createServerFn({ method: "POST" })
       passed,
     });
 
-    const recheck = applyRecheck(topic, passed);
+    const ratio = total > 0 ? score / total : 0;
+    const rating = ratio >= 0.9 ? 4 : ratio >= 0.7 ? 3 : ratio >= 0.5 ? 2 : 1;
+    const nextLevel = passed ? (topic.familiarity === "teach" ? "teach" : "recall") : dropLevel(topic.familiarity);
+    const recheck = applyRecheck(topic, rating);
     await base44.entities.Topic.update(topic.id, {
       ...recheck,
+      familiarity: nextLevel,
       verification_method: "recall",
       recall_score: Math.max(Number(topic.recall_score) || 0, score),
     });
@@ -292,8 +296,10 @@ export const evaluateTeach = createServerFn({ method: "POST" })
       verdict: String(result?.verdict || "").slice(0, 800),
     });
 
-    const recheck = applyRecheck({ ...topic, familiarity: "teach" }, passed);
-    await base44.entities.Topic.update(topic.id, { ...recheck, verification_method: "teach" });
+    const rating = passed ? (score >= 85 ? 4 : 3) : 1;
+    const nextLevel = passed ? "teach" : dropLevel(topic.familiarity);
+    const recheck = applyRecheck(topic, rating);
+    await base44.entities.Topic.update(topic.id, { ...recheck, familiarity: nextLevel, verification_method: "teach" });
 
     return {
       passed,
@@ -302,4 +308,93 @@ export const evaluateTeach = createServerFn({ method: "POST" })
       strengths: Array.isArray(result?.strengths) ? result.strengths.slice(0, 3) : [],
       gaps: Array.isArray(result?.gaps) ? result.gaps.slice(0, 3) : [],
     };
+  });
+
+export const importSchedule = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ fileUri: z.string().min(1).max(2000), fileName: z.string().max(200).optional() }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+
+    const normalise = (list) =>
+      (Array.isArray(list) ? list : [])
+        .map((entry) => ({
+          name: String(entry?.name || "").trim().slice(0, 180),
+          course_code: entry?.course_code ? String(entry.course_code).trim().slice(0, 40) : undefined,
+          exam_date: String(entry?.exam_date || "").slice(0, 10),
+          exam_time: entry?.exam_time ? String(entry.exam_time).trim().slice(0, 8) : undefined,
+        }))
+        .filter((exam) => exam.name && /^\d{4}-\d{2}-\d{2}$/.test(exam.exam_date));
+
+    let exams = [];
+
+    if (/\.ics$/i.test(data.fileName || "")) {
+      // Calendar export (Google/Apple): parse directly — exact and free.
+      const { signed_url } = await base44.asServiceRole.integrations.Core.CreateFileSignedUrl({ file_uri: data.fileUri });
+      const text = await (await fetch(signed_url)).text();
+      const events = [];
+      for (const block of text.split("BEGIN:VEVENT").slice(1)) {
+        const end = block.indexOf("END:VEVENT");
+        if (end === -1) continue;
+        const body = block.slice(0, end);
+        const pick = (key) => {
+          const m = body.match(new RegExp("^" + key + "[^:]*:(.+)$", "m"));
+          return m ? m[1].trim().replace(/\\,/g, ",") : null;
+        };
+        const summary = pick("SUMMARY");
+        const dtstart = pick("DTSTART");
+        if (!summary || !dtstart) continue;
+        const d = dtstart.replace(/Z$/, "");
+        let exam_date = null;
+        let exam_time = undefined;
+        if (/^\d{8}T\d{6}/.test(d)) {
+          exam_date = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+          exam_time = `${d.slice(9, 11)}:${d.slice(11, 13)}`;
+        } else if (/^\d{8}$/.test(d)) {
+          exam_date = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
+        }
+        if (exam_date) events.push({ name: summary, exam_date, exam_time });
+      }
+      exams = normalise(events);
+    } else {
+      // Word / PDF / image / spreadsheet: let the AI read it.
+      const prompt =
+        "You read a student's exam schedule. It may be a Word document, a PDF, an image or a spreadsheet.\n" +
+        "Extract every distinct exam or paper as one entry.\n" +
+        'Rules:\n- "name": subject plus paper, e.g. "Medicine – Paper I".\n' +
+        '- "course_code": the course code if present, otherwise omit.\n' +
+        '- "exam_date": the date as YYYY-MM-DD.\n' +
+        '- "exam_time": the start time as 24-hour HH:MM if stated, otherwise omit.\n' +
+        '- "format": one of "SAQ", "MCQ", "EMQ", "Mixed" if the format is stated, otherwise omit.\n' +
+        "- Merge split sessions on the same date into one entry, keeping the earliest start time.\n" +
+        "- Skip anything that is not an exam or paper.";
+      const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+        prompt,
+        file_urls: [data.fileUri],
+        response_json_schema: {
+          type: "object",
+          properties: {
+            exams: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string" },
+                  course_code: { type: "string" },
+                  exam_date: { type: "string" },
+                  exam_time: { type: "string" },
+                  format: { type: "string" },
+                },
+                required: ["name", "exam_date"],
+              },
+            },
+          },
+          required: ["exams"],
+        },
+      });
+      exams = normalise(result?.exams);
+    }
+
+    const created = exams.length ? await base44.entities.Exam.bulkCreate(exams) : [];
+    return { added: created.length, exams: created };
   });

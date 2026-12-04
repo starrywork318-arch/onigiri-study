@@ -1,3 +1,5 @@
+import { initStability, initDifficulty, nextInterval, review as fsrsReview } from "@/lib/fsrs";
+
 export const FAMILIARITY_LEVELS = ["never", "skimmed", "recall", "teach"];
 
 export const FAMILIARITY_META = {
@@ -109,21 +111,33 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
     const dueRecheck = topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0;
     const priority = priorityFor(topic, maxFrequency, fromISO) + (dueRecheck ? 5 : 0);
     const importance = importanceFor(topic?.frequency, maxFrequency);
-    const startOffset = dueRecheck ? 0 : Math.min(horizon - 1, Math.max(0, Math.round(mastery * 3.5)));
-    const growth = 1.9 + (1 - mastery) * 0.7;
-    const targetReps = 1 + Math.round(importance * 3);
 
-    let offset = startOffset;
-    let interval = Math.max(1, startOffset + 1);
+    // FSRS state: use stored S/D, or seed from familiarity on first sight.
+    let s = Number(topic.stability);
+    let d = Number(topic.difficulty);
+    const hasState = Number.isFinite(s) && s > 0 && Number.isFinite(d);
+    if (!hasState) {
+      const seed = topic.familiarity === "teach" ? 4 : topic.familiarity === "recall" ? 3 : topic.familiarity === "skimmed" ? 2 : 1;
+      s = initStability(seed);
+      d = initDifficulty(seed);
+    }
+
+    let offset;
+    if (dueRecheck) offset = 0;
+    else if (hasState && topic.recheck_at) offset = Math.min(horizon - 1, Math.max(0, daysUntil(topic.recheck_at, fromISO)));
+    else offset = Math.min(horizon - 1, Math.max(0, Math.round(mastery * 3.5)));
+
+    const targetReps = 1 + Math.round(importance * 3);
     let reps = 0;
     while (offset < horizon && reps < targetReps) {
       days[offset].reviews.push({ topic, priority, mastery, rep: reps });
       reps += 1;
-      interval = Math.max(1, Math.round(interval * growth));
-      offset += interval;
+      // simulate a "good" pass at the spaced interval, then advance by the new FSRS interval
+      s = fsrsReview({ s, d }, 3, nextInterval(s)).s;
+      offset += nextInterval(s);
     }
     if (reps === 0 && days.length) {
-      days[Math.min(startOffset, days.length - 1)].reviews.push({ topic, priority, mastery, rep: 0 });
+      days[Math.min(Math.round(offset), days.length - 1)].reviews.push({ topic, priority, mastery, rep: 0 });
     }
   });
 
@@ -154,12 +168,10 @@ export function nextReviewFor(schedule = [], topicId) {
   return day ? day.date : null;
 }
 
-// --- Re-verification: an FSRS-inspired stability / difficulty model ----------
-// Each verified topic carries a `stability` (days until it fades) and a
-// `difficulty` (0..1). A pass grows stability and eases difficulty; a lapse
-// collapses stability, bumps difficulty and drops the familiarity a level.
-const BASE_INTERVAL = { teach: 14, recall: 7, skimmed: 3, never: 1 };
-
+// --- Re-verification driven by genuine FSRS-5 -------------------------------
+// Each verified topic carries FSRS Stability (days) and Difficulty (1-10).
+// applyRecheck runs one FSRS review on the topic's state and books the next
+// re-check at the FSRS interval for the target retention.
 export function dropLevel(level) {
   if (level === "teach") return "recall";
   if (level === "recall") return "skimmed";
@@ -172,38 +184,24 @@ function addDaysISO(dateISO, days) {
   return toISO(ms + Math.max(1, Math.round(days)) * 86400000);
 }
 
-export function scheduleSkimRecheck(fromISO = todayISO()) {
-  return { stability: 3, difficulty: 0.3, recheck_at: addDaysISO(fromISO, 3) };
-}
+// rating: 1 again, 2 hard, 3 good, 4 easy. Returns the Topic patch (no
+// familiarity — the caller decides the level from the test result).
+export function applyRecheck(topic, rating, fromISO = todayISO()) {
+  const s = Number(topic.stability);
+  const d = Number(topic.difficulty);
+  const hasState = Number.isFinite(s) && s > 0 && Number.isFinite(d);
+  const lastISO = topic.verified_at ? String(topic.verified_at).slice(0, 10) : topic.last_revised_date || null;
+  const elapsed = hasState && lastISO ? Math.max(0, daysSince(lastISO, fromISO) || 0) : 0;
 
-// Returns the Topic patch that records one re-verification result and books
-// the next re-check. `passed` decides grow vs lapse.
-export function applyRecheck(topic, passed, fromISO = todayISO()) {
-  const familiarity = passed
-    ? topic.familiarity === "teach" ? "teach" : "recall"
-    : dropLevel(topic.familiarity);
-  const isFirst = !topic.verified_at;
-  let difficulty = Number(topic.difficulty) || 0.3;
-  let stability = Number(topic.stability) || BASE_INTERVAL[topic.familiarity] || 3;
+  const next = hasState
+    ? fsrsReview({ s, d }, rating, elapsed)
+    : { s: initStability(rating), d: initDifficulty(rating) };
 
-  if (isFirst && passed) {
-    stability = BASE_INTERVAL[familiarity] || 3;
-    difficulty = 0.3;
-  } else if (passed) {
-    const ease = 2.2 - difficulty * 1.2;
-    stability = Math.min(60, Math.max(2, Math.round(stability * ease)));
-    difficulty = Math.max(0.05, difficulty - 0.12);
-  } else {
-    stability = Math.max(1, Math.round(stability * 0.35));
-    difficulty = Math.min(0.95, difficulty + 0.2);
-  }
-
+  const interval = nextInterval(next.s);
   const recheckCount = (Number(topic.recheck_count) || 0) + 1;
-  const interval = passed ? stability : Math.max(1, Math.round(stability));
   return {
-    familiarity,
-    stability,
-    difficulty,
+    stability: Number(next.s.toFixed(4)),
+    difficulty: Number(next.d.toFixed(4)),
     recheck_count: recheckCount,
     recheck_at: addDaysISO(fromISO, interval),
     verified_at: new Date(`${fromISO}T00:00:00Z`).toISOString(),

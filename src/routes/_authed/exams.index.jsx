@@ -5,6 +5,7 @@ import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import ExamDialog from "@/components/ExamDialog";
+import ImportSchedule from "@/components/ImportSchedule";
 
 export const Route = createFileRoute("/_authed/exams/")({
   component: ExamsPage,
@@ -13,22 +14,21 @@ export const Route = createFileRoute("/_authed/exams/")({
 function ExamsPage() {
   const [state, setState] = useState({ loading: true, exams: [], topics: [] });
 
-  useEffect(() => {
-    let alive = true;
+  const reload = () => {
+    setState((prev) => ({ ...prev, loading: true }));
     Promise.all([
       base44.entities.Exam.list({ sort: "exam_date" }),
       base44.entities.Topic.list({ sort: "-created_date", limit: 500 }),
     ])
-      .then(([exams, topics]) => {
-        if (!alive) return;
-        setState({ loading: false, exams: asList(exams), topics: asList(topics) });
-      })
-      .catch(() => {
-        if (alive) setState({ loading: false, exams: [], topics: [] });
-      });
-    return () => {
-      alive = false;
-    };
+      .then(([exams, topics]) =>
+        setState({ loading: false, exams: asList(exams), topics: asList(topics) })
+      )
+      .catch(() => setState({ loading: false, exams: [], topics: [] }));
+  };
+
+  useEffect(() => {
+    reload();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -43,7 +43,10 @@ function ExamsPage() {
             Each exam holds its own topics, past-paper weights and daily schedule.
           </p>
         </div>
-        <ExamDialog />
+        <div className="flex items-center gap-2">
+          <ImportSchedule onDone={reload} />
+          <ExamDialog />
+        </div>
       </div>
 
       {state.loading ? (
