@@ -96,7 +96,7 @@ function drawGhost(ctx, gh) {
     drawEyes(ctx, x, y, r, gh.dir, false);
     return;
   }
-  const body = state === "vulnerable" ? "#2E5BCB" : color;
+  const body = state === "vulnerable" ? "#2222FF" : color;
   ctx.fillStyle = body;
   ctx.beginPath();
   ctx.arc(x, y - r * 0.05, r, Math.PI, 0);
@@ -109,11 +109,31 @@ function drawGhost(ctx, gh) {
   }
   ctx.closePath();
   ctx.fill();
-  drawEyes(ctx, x, y, r, gh.dir, state === "vulnerable");
+  drawEyes(ctx, x, y, r, gh.dir, false);
+}
+
+function drawCherry(ctx, x, y) {
+  ctx.fillStyle = "#FF2E2E";
+  ctx.beginPath();
+  ctx.arc(x - 3, y + 2, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x + 3, y + 3, 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3BD23B";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y + 2);
+  ctx.quadraticCurveTo(x, y - 6, x + 3, y - 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + 3, y + 3);
+  ctx.quadraticCurveTo(x + 1, y - 5, x + 3, y - 2);
+  ctx.stroke();
 }
 
 function drawHud(ctx, g, now, theme) {
-  ctx.fillStyle = "#0E1A14";
+  ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, GAME_W, HUD_H);
   ctx.fillStyle = theme.pellet;
   ctx.font = "bold 11px ui-monospace, monospace";
@@ -121,7 +141,7 @@ function drawHud(ctx, g, now, theme) {
   ctx.textAlign = "left";
   ctx.fillText("SCORE " + g.score, 8, HUD_H / 2);
   for (let i = 0; i < g.lives; i++) {
-    ctx.fillStyle = "#FFD43B";
+    ctx.fillStyle = "#FFFF00";
     ctx.beginPath();
     ctx.arc(GAME_W - 12 - i * 14, HUD_H / 2, 5, 0.18, Math.PI * 2 - 0.18);
     ctx.lineTo(GAME_W - 12 - i * 14, HUD_H / 2);
@@ -140,7 +160,7 @@ function overlay(ctx, title, sub) {
   ctx.fillStyle = "rgba(0,0,0,0.55)";
   ctx.fillRect(0, 0, GAME_W, GAME_H);
   ctx.textAlign = "center";
-  ctx.fillStyle = "#FFD43B";
+  ctx.fillStyle = "#FFFF00";
   ctx.font = "bold 20px ui-monospace, monospace";
   ctx.fillText(title, GAME_W / 2, GAME_H / 2 - 6);
   ctx.fillStyle = "#ffffff";
@@ -190,6 +210,7 @@ export function draw(ctx, g, now, arcade) {
     ctx.arc(c * CELL + CELL / 2, r * CELL + CELL / 2, 4 + Math.sin(now * 0.008) * 1.4, 0, Math.PI * 2);
     ctx.fill();
   }
+  if (g.fruit && now < g.fruit.until) drawCherry(ctx, g.fruit.x, g.fruit.y);
   for (const gh of g.ghosts) drawGhost(ctx, gh);
   drawPlayer(ctx, g, outfit, acc);
   ctx.restore();

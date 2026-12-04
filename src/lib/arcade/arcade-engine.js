@@ -54,6 +54,7 @@ export function makeGame() {
     gameOver: false,
     clearUntil: 0,
     pendingRepop: null,
+    fruit: null,
     frame: 0,
   };
 }
@@ -197,11 +198,23 @@ export function step(g, dt, now, cb) {
       }
     }
   }
+  if (g.fruit && now < g.fruit.until) {
+    if (Math.hypot(g.player.x - g.fruit.x, g.player.y - g.fruit.y) < CELL * 0.5) {
+      g.score += 100;
+      g.fruit = null;
+      cb.eatFruit && cb.eatFruit();
+      cb.sound("power");
+    }
+  } else if (g.fruit && now >= g.fruit.until) {
+    g.fruit = null;
+  }
   if (g.pellets.size === 0 && g.powerPellets.size === 0 && !g.pendingRepop) {
     cb.clearMaze();
     g.score += 100;
     g.clearUntil = now + 1200;
     g.pendingRepop = pelletsFromMaze();
+    const fc = center(7, 7);
+    g.fruit = { x: fc.x, y: fc.y, until: now + 5000 };
   }
 }
 

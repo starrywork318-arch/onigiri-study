@@ -1,17 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import ArcadeGame from "@/components/arcade/ArcadeGame";
+import StudyAdventure from "@/components/arcade/StudyAdventure";
 
 export const Route = createFileRoute("/_authed/arcade")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Knowledge Maze · Arcade" },
-      { name: "description", content: "A Pac-Man-inspired study arcade. Earn XP from study tasks and explore the knowledge maze." },
+      { title: "Study Adventure · Arcade" },
+      { name: "description", content: "A Pac-Man-inspired study arcade. Focus to unlock rewards, then explore the maze." },
     ],
   }),
   component: ArcadePage,
 });
 
 function ArcadePage() {
-  return <ArcadeGame />;
+  return <StudyAdventure />;
 }

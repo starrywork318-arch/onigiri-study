@@ -60,10 +60,10 @@ export default function Layout({ children }) {
             <Link
               to="/arcade"
               className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
-              title="Knowledge Maze arcade"
+              title="Study Adventure"
             >
               <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span className="hidden sm:inline">Arcade</span>
+              <span className="hidden sm:inline">Adventure</span>
             </Link>
             <button
               type="button"

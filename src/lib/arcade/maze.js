@@ -28,9 +28,10 @@ export const MAZE = RAW.map((r) => (r.length >= COLS ? r.slice(0, COLS) : r + "#
 
 export const PLAYER_START = { col: 1, row: 1 };
 export const GHOST_SPAWNS = [
-  { col: 6, row: 7, type: "overdue", color: "#E2705A" },
-  { col: 7, row: 7, type: "weak", color: "#5BA3D0" },
-  { col: 8, row: 7, type: "unattempted", color: "#9A9690" },
+  { col: 6, row: 7, type: "blinky", color: "#FF0000" },
+  { col: 7, row: 7, type: "pinky", color: "#FFB8FF" },
+  { col: 8, row: 7, type: "inky", color: "#00FFFF" },
+  { col: 9, row: 7, type: "clyde", color: "#FFB852" },
 ];
 
 export function isWall(col, row) {
@@ -43,7 +44,7 @@ export function isPath(col, row) {
 
 // Maze themes, character outfits and accessories unlock at player levels.
 export const THEMES = {
-  classic: { name: "Classic", wall: "#2E4739", wallEdge: "#3C5E49", floor: "#0E1A14", pellet: "#F2E7C9", power: "#F2B544", unlocked: 1 },
+  classic: { name: "Classic Arcade", wall: "#1515FF", wallEdge: "#3A3AFF", floor: "#000000", pellet: "#FFB897", power: "#FFB897", unlocked: 1 },
   moonlit: { name: "Moonlit Ward", wall: "#1F6F7A", wallEdge: "#2E97A5", floor: "#0A1A1C", pellet: "#E8F4F2", power: "#7ADFE3", unlocked: 3 },
   sunset: { name: "Sunset Clinic", wall: "#C2533B", wallEdge: "#E2705A", floor: "#1A0E0A", pellet: "#FBE6D0", power: "#FFC85A", unlocked: 5 },
   midnight: { name: "Midnight Lab", wall: "#5B3F8E", wallEdge: "#7E5BC4", floor: "#0C0A1A", pellet: "#E8DEFB", power: "#B59CFF", unlocked: 8 },
