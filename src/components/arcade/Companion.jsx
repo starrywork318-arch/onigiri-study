@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, ChevronUp, Play, Square, RefreshCw, Check } from "lucide-react";
+import { ChevronDown, ChevronUp, Play, Square, RefreshCw, Check, Loader2, AlertCircle } from "lucide-react";
 import { startFocus, endFocus, getActiveFocus, focusStats, FOCUS_MILESTONES } from "@/lib/arcade/focus-fns";
 import { getTodayChecklist, setItemStatus } from "@/lib/companion-fns";
 import { quoteForDate, randomQuote } from "@/lib/arcade/quotes";
@@ -42,7 +42,10 @@ export default function Companion() {
   const [startTs, setStartTs] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [stats, setStats] = useState({ todayMinutes: 0, bestUninterrupted: 0, unlocked: [], totalSessions: 0 });
-  const [checklist, setChecklist] = useState({ groups: [], total: 0, done: 0, completion: 0, date: null });
+  const [checklist, setChecklist] = useState(null);
+  const [checklistStatus, setChecklistStatus] = useState("loading"); // loading | loaded | error
+  const pendingDate = useRef(null);
+  const retryTimer = useRef(null);
   const [quote, setQuote] = useState(null);
   const [seen, setSeen] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -64,13 +67,51 @@ export default function Companion() {
     }
   }, []);
 
-  const refreshChecklist = useCallback(async (date) => {
+  // Fetch today's checklist with one retry on transient failure. A failed
+  // initial load shows a subtle error/retry state; a failed background refresh
+  // keeps the last good list visible. Concurrent fetches for the same date are
+  // deduped, and the retry never runs more than once.
+  const runFetch = useCallback(async (date, retried) => {
     try {
-      setChecklist(await fns.current.getChecklist({ data: { date } }));
+      const data = await fns.current.getChecklist({ data: { date } });
+      setChecklist(data);
+      setChecklistStatus("loaded");
     } catch {
-      /* ignore */
+      if (!retried) {
+        retryTimer.current = setTimeout(() => {
+          retryTimer.current = null;
+          runFetch(date, true);
+        }, 1200);
+      } else {
+        setChecklistStatus((s) => (s === "loaded" ? "loaded" : "error"));
+      }
+    } finally {
+      if (!retryTimer.current) pendingDate.current = null;
     }
   }, []);
+
+  const refreshChecklist = useCallback(
+    async (date) => {
+      if (pendingDate.current === date) return; // avoid duplicate concurrent requests
+      pendingDate.current = date;
+      if (retryTimer.current) {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+      await runFetch(date, false);
+    },
+    [runFetch]
+  );
+
+  const retryChecklist = useCallback(() => {
+    pendingDate.current = null;
+    if (retryTimer.current) {
+      clearTimeout(retryTimer.current);
+      retryTimer.current = null;
+    }
+    setChecklistStatus("loading");
+    refreshChecklist(localToday());
+  }, [refreshChecklist]);
 
   // Initial load + sync: active session, stats, today's checklist, daily quote.
   useEffect(() => {
@@ -92,6 +133,7 @@ export default function Companion() {
     return () => {
       clearInterval(tick);
       window.removeEventListener("visibilitychange", onVis);
+      if (retryTimer.current) clearTimeout(retryTimer.current);
     };
   }, [restoreActive, refreshStats, refreshChecklist]);
 
@@ -99,7 +141,7 @@ export default function Companion() {
   useEffect(() => {
     const t = setInterval(() => {
       const nt = localToday();
-      if (nt !== checklist.date) {
+      if (nt !== (checklist?.date || localToday())) {
         refreshChecklist(nt);
         const q = quoteForDate(nt);
         setQuote(q);
@@ -107,7 +149,7 @@ export default function Companion() {
       }
     }, 60000);
     return () => clearInterval(t);
-  }, [checklist.date, refreshChecklist]);
+  }, [checklist?.date, refreshChecklist]);
 
   // Same-browser cross-tab sync: react to focus / checklist changes from other
   // tabs by restoring from the backend. The sender never receives its own
@@ -154,16 +196,17 @@ export default function Companion() {
 
   const toggle = async (itemId, done) => {
     setChecklist((c) => {
+      const prev = c || { groups: [], total: 0, done: 0, completion: 0, date: null };
       const doneDelta = done ? 1 : -1;
-      const newDone = c.done + doneDelta;
+      const newDone = prev.done + doneDelta;
       return {
-        ...c,
-        groups: c.groups.map((g) => ({
+        ...prev,
+        groups: prev.groups.map((g) => ({
           ...g,
           items: g.items.map((i) => (i.item_id === itemId ? { ...i, done } : i)),
         })),
         done: newDone,
-        completion: c.total ? Math.round((newDone / c.total) * 100) : 0,
+        completion: prev.total ? Math.round((newDone / prev.total) * 100) : 0,
       };
     });
     try {
@@ -181,7 +224,8 @@ export default function Companion() {
     setSeen((s) => [...s, q.index].slice(-12));
   };
 
-  const allDone = checklist.total > 0 && checklist.done === checklist.total;
+  const cl = checklist || { groups: [], total: 0, done: 0, completion: 0, date: null };
+  const allDone = checklist && checklist.total > 0 && checklist.done === checklist.total;
   const pmState = startTs ? "focusing" : allDone ? "alldone" : "idle";
 
   return (
@@ -209,7 +253,13 @@ export default function Companion() {
           <span>
             {startTs ? (next ? `${next.label} in ${Math.ceil(next.minutes - elapsedMin)}m` : "All rewards reached") : "Idle"}
           </span>
-          <span className="font-mono">{checklist.done}/{checklist.total} tasks</span>
+          <span className="font-mono">
+            {checklist
+              ? `${checklist.done}/${checklist.total} tasks`
+              : checklistStatus === "error"
+              ? "—"
+              : <Loader2 className="h-3 w-3 animate-spin" />}
+          </span>
         </div>
 
         <div className="mt-2">
@@ -260,17 +310,39 @@ export default function Companion() {
             {/* Today's checklist */}
             <div>
               <div className="flex items-center justify-between">
-                <p className="label-tiny">Today · {checklist.date || localToday()}</p>
-                <span className="font-mono text-[11px] text-[#5B5A54]">{checklist.completion}%</span>
+                <p className="label-tiny">Today · {cl.date || localToday()}</p>
+                {checklist && <span className="font-mono text-[11px] text-[#5B5A54]">{cl.completion}%</span>}
               </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE7D9]">
-                <div className="h-full bg-[#2E4739]" style={{ width: `${checklist.completion}%` }} />
-              </div>
-              {checklist.groups.length === 0 ? (
+              {checklist && (
+                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE7D9]">
+                  <div className="h-full bg-[#2E4739]" style={{ width: `${cl.completion}%` }} />
+                </div>
+              )}
+              {checklistStatus === "loading" && !checklist && (
+                <p className="mt-3 flex items-center gap-2 text-[12px] text-[#8A867C]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading today…
+                </p>
+              )}
+              {checklistStatus === "error" && !checklist && (
+                <div className="mt-3 flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-3 py-2">
+                  <span className="flex items-center gap-2 text-[12px] text-[#9a4a36]">
+                    <AlertCircle className="h-3.5 w-3.5" /> Couldn't load today's list.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={retryChecklist}
+                    className="rounded-full border border-[#9a4a36] px-2.5 py-1 text-[11px] font-semibold text-[#9a4a36] transition-colors hover:bg-[#FBEDE6]"
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              {checklist && cl.groups.length === 0 && (
                 <p className="mt-3 text-center text-[12px] text-[#8A867C]">Nothing scheduled today. Enjoy the breather.</p>
-              ) : (
+              )}
+              {checklist && cl.groups.length > 0 && (
                 <div className="mt-3 space-y-2.5">
-                  {checklist.groups.map((g) => (
+                  {cl.groups.map((g) => (
                     <div key={g.exam_id} className="rounded-xl border border-[#E6DCCB] bg-[#FFFDF9] p-2.5">
                       <p className="truncate font-heading text-[12.5px] font-semibold text-[#1E2A24]">{g.exam_name}</p>
                       <ul className="mt-1.5 space-y-1.5">
