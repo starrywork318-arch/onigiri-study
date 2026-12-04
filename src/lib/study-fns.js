@@ -1129,10 +1129,33 @@ export const importDriveFiles = createServerFn({ method: "POST" })
         continue;
       }
       let buf;
+      let storedName = item.name;
+      let storedType = item.mimeType || "application/octet-stream";
       try {
-        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?alt=media`, {
-          headers: { Authorization: `Bearer ${accessToken}` },
-        });
+        let dlUrl;
+        if (item.mimeType && item.mimeType.startsWith("application/vnd.google-apps.")) {
+          // Native Google Docs/Sheets/Slides can't be fetched with alt=media — export to PDF.
+          const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?fields=exportLinks`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+          if (!metaRes.ok) {
+            skipped.push({ name: item.name, reason: `metadata failed (${metaRes.status})` });
+            continue;
+          }
+          const links = (await metaRes.json()).exportLinks || {};
+          dlUrl = links["application/pdf"] || Object.values(links)[0];
+          if (dlUrl) {
+            storedType = "application/pdf";
+            storedName = item.name.toLowerCase().endsWith(".pdf") ? item.name : `${item.name}.pdf`;
+          }
+        } else {
+          dlUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(item.fileId)}?alt=media`;
+        }
+        if (!dlUrl) {
+          skipped.push({ name: item.name, reason: "no download link" });
+          continue;
+        }
+        const res = await fetch(dlUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
         if (!res.ok) {
           skipped.push({ name: item.name, reason: `download failed (${res.status})` });
           continue;
@@ -1157,7 +1180,7 @@ export const importDriveFiles = createServerFn({ method: "POST" })
       }
       let file_uri;
       try {
-        const file = new File([buf], item.name, { type: item.mimeType || "application/octet-stream" });
+        const file = new File([buf], storedName, { type: storedType });
         const up = await base44.asServiceRole.integrations.Core.UploadPrivateFile({ file });
         file_uri = up.file_uri;
       } catch {
@@ -1168,8 +1191,8 @@ export const importDriveFiles = createServerFn({ method: "POST" })
         exam_id: data.examId,
         kind: data.kind,
         file_uri,
-        file_name: item.name,
-        file_type: item.mimeType || "",
+        file_name: storedName,
+        file_type: storedType,
         size: buf.byteLength,
         content_hash: hash,
         parse_status: "pending",
