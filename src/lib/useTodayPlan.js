@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { daysUntil } from "@/lib/scheduler";
 import { buildCalendarFromItems } from "@/lib/season-calendar";
 import { useAppToday } from "@/lib/app-today";
@@ -12,6 +12,7 @@ import {
 } from "@/lib/study-fns";
 import { useStudyData } from "@/lib/study-cache";
 import { setItemStatus } from "@/lib/companion-fns";
+import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 import { toast } from "sonner";
 
 // Shared plan state for the Today home page and the gadget. Reads from the
@@ -72,6 +73,7 @@ export function useTodayPlan() {
       patchItem(itemId, { status: "done", completed_at: new Date().toISOString() });
       try {
         await markItemDone({ data: { itemId } });
+        broadcastSync("checklist");
       } catch {
         await invalidateItems();
         toast.error("Could not mark that done.");
@@ -87,6 +89,7 @@ export function useTodayPlan() {
       patchItem(itemId, done ? { status: "done", completed_at: new Date().toISOString() } : { status: "pending" });
       try {
         await setItemStatus({ data: { itemId, done } });
+        broadcastSync("checklist");
       } catch {
         await invalidateItems();
         toast.error("Could not update that task.");
@@ -94,6 +97,15 @@ export function useTodayPlan() {
     },
     [invalidateItems, patchItem]
   );
+
+  // Same-browser cross-tab sync: another tab (companion) toggled a scheduled
+  // item — refetch this tab's items so the Today plan stays in sync without a
+  // refresh. The sender never receives its own message.
+  useEffect(() => {
+    return onSyncEvent((ev) => {
+      if (ev?.type === "checklist") invalidateItems();
+    });
+  }, [invalidateItems]);
 
   const startRebalance = useCallback(
     async (trigger) => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Play, Square, Clock, Award } from "lucide-react";
 import { startFocus, endFocus, getActiveFocus, focusStats, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
+import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 
 const DOTS = ["#FFD43B", "#FF6B9D", "#22C3D9", "#FF9F40"];
 
@@ -99,8 +100,8 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
   }, [restoreActive]);
 
   // Sync across tabs / windows: re-check the active session when the tab
-  // becomes visible or focused, and poll every 20s to catch a stop from
-  // another client (website / companion / future desktop).
+  // becomes visible or focused, and react to same-browser BroadcastChannel
+  // events from other tabs. No polling — cross-device convergence is on focus.
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === "visible") restoreActive();
@@ -112,6 +113,16 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
       window.removeEventListener("focus", onVis);
     };
   }, [restoreActive]);
+
+  // Same-browser cross-tab sync: another tab started or stopped the focus
+  // session — restore the active session (and refresh stats if we own them).
+  useEffect(() => {
+    return onSyncEvent((ev) => {
+      if (ev?.type !== "focus") return;
+      restoreActive();
+      if (statsProp === undefined) refreshOwn();
+    });
+  }, [restoreActive, refreshOwn, statsProp]);
 
   useEffect(() => {
     if (!startTs) return;
@@ -133,6 +144,7 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
         setStartTs(new Date(res.session.started_at).getTime());
         setNow(Date.now());
         setLastReward(null);
+        broadcastSync("focus");
       }
     } catch {
       /* ignore */
@@ -145,6 +157,7 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
       const res = await fns.current.stop({ data: {} });
       setLastReward(res?.reward || "none");
       setStartTs(null);
+      broadcastSync("focus");
       onEnd();
     } catch {
       /* ignore */

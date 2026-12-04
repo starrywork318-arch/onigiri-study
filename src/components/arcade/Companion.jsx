@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, Play, Square, RefreshCw, Check } from "lucide-r
 import { startFocus, endFocus, getActiveFocus, focusStats, FOCUS_MILESTONES } from "@/lib/arcade/focus-fns";
 import { getTodayChecklist, setItemStatus } from "@/lib/companion-fns";
 import { quoteForDate, randomQuote } from "@/lib/arcade/quotes";
+import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 import PacMan from "@/components/arcade/PacMan";
 
 function localToday() {
@@ -104,6 +105,20 @@ export default function Companion() {
     return () => clearInterval(t);
   }, [checklist.date, refreshChecklist]);
 
+  // Same-browser cross-tab sync: react to focus / checklist changes from other
+  // tabs by restoring from the backend. The sender never receives its own
+  // message, so there is no self-loop or duplicate request.
+  useEffect(() => {
+    return onSyncEvent((ev) => {
+      if (ev?.type === "focus") {
+        restoreActive();
+        refreshStats();
+      } else if (ev?.type === "checklist") {
+        refreshChecklist(localToday());
+      }
+    });
+  }, [restoreActive, refreshStats, refreshChecklist]);
+
   const elapsedMin = startTs ? (now - startTs) / 60000 : 0;
   const next = FOCUS_MILESTONES.find((m) => elapsedMin < m.minutes);
 
@@ -113,6 +128,7 @@ export default function Companion() {
       if (res?.session?.started_at) {
         setStartTs(new Date(res.session.started_at).getTime());
         setNow(Date.now());
+        broadcastSync("focus");
       }
     } catch {
       /* ignore */
@@ -125,6 +141,7 @@ export default function Companion() {
       await fns.current.stop({ data: {} });
       setStartTs(null);
       await refreshStats();
+      broadcastSync("focus");
     } catch {
       /* ignore */
     }
@@ -148,6 +165,7 @@ export default function Companion() {
     try {
       await fns.current.setItem({ data: { itemId, done } });
       await refreshChecklist(localToday());
+      broadcastSync("checklist");
     } catch {
       await refreshChecklist(localToday());
     }
