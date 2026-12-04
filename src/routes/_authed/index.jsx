@@ -1,14 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertCircle, ArrowRight, Brain, CalendarRange, Loader2, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, ChevronDown, Info, Loader2, Play, Sparkles } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
-import DayView from "@/components/season/DayView";
-import ExamFilter from "@/components/ExamFilter";
 import DevTodayControl from "@/components/DevTodayControl";
 import ExamDialog from "@/components/ExamDialog";
 import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
+import TodayRow from "@/components/today/TodayRow";
+import TodayExamFilter from "@/components/today/TodayExamFilter";
+import { Label, useLabels } from "@/lib/LabelsContext";
 import EditableText from "@/components/EditableText";
-import { useLabels } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/")({
   ssr: false,
@@ -16,80 +17,89 @@ export const Route = createFileRoute("/_authed/")({
   component: TodayPage,
 });
 
-const METHODS = [
-  {
-    icon: MessageSquareQuote,
-    title: "Teach it back",
-    body: "The AI plays a confused first-year and asks you to explain the concept. Explain it clearly enough and the topic is marked mastered.",
-    tag: "Verified by conversation",
-  },
-  {
-    icon: Brain,
-    title: "40-question recall",
-    body: "Forty short-answer questions built from your past papers. Score high enough and the topic moves up a level.",
-    tag: "Verified by score",
-  },
-  {
-    icon: Timer,
-    title: "Last revised",
-    body: "Only skimmed it? Tell us when. Recency splits the level from “yesterday” down to “months ago”.",
-    tag: "Verified by date",
-  },
-];
-
 function TodayPage() {
   const plan = useTodayPlan();
   const { t } = useLabels();
-  const { today, exam } = plan;
+  const { today, exam, day } = plan;
+  const [focus, setFocus] = useState(false);
+  const [optionalOpen, setOptionalOpen] = useState(false);
+  const [completedOpen, setCompletedOpen] = useState(false);
+  const [missedOpen, setMissedOpen] = useState(false);
+  const [rankingOpen, setRankingOpen] = useState(false);
 
-  const topics = exam ? plan.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
-  const covered = topics.filter((topic) => topic.familiarity !== "never").length;
-  const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
+  const colorFor = (e) => (e ? plan.colors?.get(e.id) || "#2E4739" : "#2E4739");
+
+  const recheck = day.recheck || [];
+  const must = day.must || [];
+  const completed = day.completed || [];
+  const optional = day.optional || [];
+  const missedToday = day.missed || [];
+  const mustPending = [...recheck, ...must];
+  const total = mustPending.length + completed.length;
+  const done = completed.length;
+  const progress = total ? done / total : 0;
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div className="mx-auto w-full max-w-3xl px-5 py-8 md:px-8 md:py-12">
+      {/* TOP — date, heading, daily progress, focus toggle */}
+      <div className="flex items-start justify-between gap-4">
         <div>
           <p className="font-mono text-[10.5px] uppercase tracking-[0.2em] text-[#8A867C]">{formatLongDate(today)}</p>
-          <h1 className="mt-2 font-heading text-[34px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[44px]">
-            <EditableText id="today.title">Today’s study block</EditableText>
+          <h1 className="mt-1.5 font-heading text-[40px] font-semibold leading-none tracking-tight text-[#1E2A24] md:text-[52px]">
+            <EditableText id="today.title">Today</EditableText>
           </h1>
-          <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-[#6B6A60]">
-            <EditableText id="today.desc">One combined day across every upcoming paper — re-verify first, then must-study by how near the exam is and how often the topic is examined. Mark items done as you finish them.</EditableText>
-          </p>
         </div>
-        <Link
-          to="/exams"
-          className="inline-flex h-10 items-center gap-2 rounded-full bg-[#2E4739] px-4 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
-        >
-          <EditableText id="today.cta.open">{plan.upcoming.length ? "Open exam workspace" : "Add exam & materials"}</EditableText>
-        </Link>
+        <div className="flex flex-col items-end gap-2.5">
+          {total > 0 && (
+            <div className="text-right">
+              <p className="font-mono text-[11px] text-[#6B6A60]">
+                <span className="font-semibold text-[#1E2A24]">{done}</span>/{total}
+              </p>
+              <div className="mt-1 h-1 w-28 overflow-hidden rounded-full bg-[#F1EADF]">
+                <div className="h-full rounded-full bg-[#2E4739]" style={{ width: `${progress * 100}%` }} />
+              </div>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setFocus((f) => !f)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
+              focus ? "bg-[#2E4739] text-[#FBF7F0]" : "border border-[#E2D8C7] text-[#5B5A54] hover:bg-[#F1EADF]"
+            }`}
+          >
+            <Play className="h-3 w-3" strokeWidth={2} />
+            {focus ? "End focus" : "Start focus"}
+          </button>
+        </div>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-3">
         <DevTodayControl />
       </div>
 
       {plan.loadError ? (
-        <div className="mt-6 rounded-[26px] border border-rose-200 bg-rose-50 px-6 py-12 text-center">
+        <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 px-6 py-12 text-center">
           <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
           <h2 className="mt-3 font-heading text-[20px] font-semibold text-[#1E2A24]">Couldn't load</h2>
           <p className="mx-auto mt-1.5 max-w-md text-[12.5px] leading-relaxed text-[#6B6A60]">
             {plan.error || "A list call failed. Your data is still safe."}
           </p>
-          <button type="button" onClick={() => plan.refetch()} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]">Try again</button>
+          <button
+            type="button"
+            onClick={() => plan.refetch()}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]"
+          >
+            Try again
+          </button>
         </div>
       ) : plan.retrying ? (
-        <div className="mt-6 flex items-center gap-2 text-[13px] text-[#8A867C]">
+        <div className="mt-8 flex items-center gap-2 text-[13px] text-[#8A867C]">
           <Loader2 className="h-4 w-4 animate-spin" /> Couldn't load, retrying…
         </div>
       ) : plan.loading ? (
-        <div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-          <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
-          <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
-        </div>
+        <div className="mt-8 h-64 animate-pulse rounded-2xl border border-[#E2D8C7] bg-white/70" />
       ) : plan.upcoming.length === 0 ? (
-        <div className="mt-6 rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
+        <div className="mt-10 rounded-2xl border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
           <h2 className="font-heading text-[24px] font-semibold text-[#1E2A24]">No exam scheduled yet</h2>
           <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-[#6B6A60]">
             Add your exam date, then upload your notes and a past paper. Topics are ranked by how often they are
@@ -101,11 +111,13 @@ function TodayPage() {
         </div>
       ) : (
         <>
-          {plan.missedCount > 0 && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3">
+          {plan.missedCount > 0 && !focus && (
+            <div className="mt-5 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5">
               <Sparkles className="h-4 w-4 text-amber-700" strokeWidth={1.9} />
-              <p className="text-[12.5px] text-amber-800">
-                You missed <span className="font-semibold">{plan.missedCount}</span> item{plan.missedCount === 1 ? "" : "s"} over {plan.missedDays.size} day{plan.missedDays.size === 1 ? "" : "s"}. Rebalance?
+              <p className="text-[12px] text-amber-800">
+                You missed <span className="font-semibold">{plan.missedCount}</span> item
+                {plan.missedCount === 1 ? "" : "s"} over {plan.missedDays.size} day
+                {plan.missedDays.size === 1 ? "" : "s"}. Rebalance?
               </p>
               <button
                 type="button"
@@ -118,139 +130,193 @@ function TodayPage() {
             </div>
           )}
 
-          <div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
-            <div>
-              <div className="mb-3">
-                <ExamFilter
-                  exams={plan.upcoming}
-                  colors={plan.colors}
-                  filter={plan.filter}
-                  onToggleExam={plan.toggleExam}
-                  onAll={plan.clearFilter}
-                />
-              </div>
-              <DayView date={today} day={plan.day} colors={plan.colors} onMarkDone={plan.markDone} />
+          {!focus && (
+            <div className="mt-5">
+              <TodayExamFilter
+                exams={plan.upcoming}
+                colors={plan.colors}
+                filter={plan.filter}
+                onToggleExam={plan.toggleExam}
+                onAll={plan.clearFilter}
+              />
             </div>
+          )}
 
-            <div className="flex flex-col gap-5">
-              <section className="rounded-[26px] border border-[#E2D8C7] bg-[#FFFDF9] p-5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">
-                  <EditableText id="today.nextexam">Next exam</EditableText>
-                </p>
-                <p className="mt-2 font-heading text-[22px] font-semibold leading-tight text-[#1E2A24]">
-                  <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
-                </p>
-                <p className="mt-1 text-[12px] text-[#8A867C]">
-                  {[exam.course_code, exam.semester, formatLongDate(exam.exam_date)].filter(Boolean).join(" · ")}
-                  {exam.exam_time ? `, ${exam.exam_time}` : ""}
-                </p>
-
-                <div className="mt-5 space-y-3">
-                  <div>
-                    <div className="flex justify-between text-[11px] text-[#6B6A60]">
-                      <span>Syllabus started</span>
-                      <span className="font-mono">
-                        {covered} / {topics.length} topics
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
-                      <div
-                        className="h-full rounded-full bg-[#2E4739]"
-                        style={{ width: `${topics.length ? (covered / topics.length) * 100 : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <div className="flex justify-between text-[11px] text-[#6B6A60]">
-                      <span>Verified as “{t("fam.teach")}”</span>
-                      <span className="font-mono">{teachable} topics</span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">
-                      <div
-                        className="h-full rounded-full bg-[#E2705A]"
-                        style={{ width: `${topics.length ? (teachable / topics.length) * 100 : 0}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                <Link
-                  to="/exams/$examId"
-                  params={{ examId: exam.id }}
-                  className="mt-5 flex items-center justify-between rounded-2xl border border-[#E9DFCF] px-4 py-2.5 text-[12px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6]"
-                >
-                  Open exam workspace
-                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-                </Link>
-              </section>
-
-              <section className="rounded-[26px] border border-[#E2D8C7] bg-white p-5">
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#8A867C]">
-                  <EditableText id="today.ranked">How it’s ranked</EditableText>
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
-                    frequency
-                  </span>
-                  <span className="text-[#B9AE9B]">×</span>
-                  <span className="rounded-lg bg-[#F1EADF] px-2.5 py-1.5 font-mono text-[11px] text-[#1E2A24]">
-                    familiarity gap
-                  </span>
-                  <span className="text-[#B9AE9B]">=</span>
-                  <span className="rounded-lg bg-[#2E4739] px-2.5 py-1.5 font-mono text-[11px] text-[#FBF7F0]">
-                    priority
-                  </span>
-                </div>
-                <p className="mt-3 text-[12px] leading-relaxed text-[#6B6A60]">
-                  High-frequency topics you barely know start tomorrow and repeat at growing intervals. Topics you
-                  can already teach sit at the back of the queue until closer to the exam.
-                </p>
-              </section>
-
-              <Link
-                to="/season"
-                className="flex items-center justify-between rounded-2xl border border-[#E2D8C7] bg-white px-4 py-3 text-[12px] font-medium text-[#2E4739] hover:bg-[#F7F1E6]"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <CalendarRange className="h-3.5 w-3.5" strokeWidth={1.8} />
-                  Open the season plan
+          {/* MAIN — Must Study (re-verify first, then must) */}
+          <section className="mt-6">
+            <div className="flex items-baseline justify-between">
+              <h2 className="font-heading text-[18px] font-semibold text-[#1E2A24]">
+                <Label k="section.must" />
+              </h2>
+              {total > 0 && (
+                <span className="font-mono text-[11px] text-[#8A867C]">
+                  {done}/{total}
                 </span>
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={2} />
-              </Link>
+              )}
             </div>
-          </div>
+            <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-[#F1EADF]">
+              <div className="h-full rounded-full bg-[#2E4739]" style={{ width: `${progress * 100}%` }} />
+            </div>
+            <ul className="mt-2 divide-y divide-[#F0E9DC]">
+              {mustPending.length === 0 && completed.length === 0 ? (
+                <li className="py-8 text-center text-[13px] text-[#A9A296]">Nothing due today. Nice work.</li>
+              ) : (
+                <>
+                  {mustPending.map((item, i) => (
+                    <TodayRow
+                      key={`m-${item.item_id || i}`}
+                      item={item}
+                      color={colorFor(item.exam)}
+                      onDone={plan.markDone}
+                    />
+                  ))}
+                  {completed.length > 0 && (
+                    <li>
+                      <button
+                        type="button"
+                        onClick={() => setCompletedOpen((o) => !o)}
+                        className="flex w-full items-center justify-between py-2.5 text-[12px] text-[#8A867C]"
+                      >
+                        <span>
+                          <Label k="section.completed" /> · {completed.length}
+                        </span>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 transition-transform ${completedOpen ? "rotate-180" : ""}`}
+                          strokeWidth={1.9}
+                        />
+                      </button>
+                      {completedOpen && (
+                        <ul>
+                          {completed.map((item, i) => (
+                            <TodayRow
+                              key={`c-${item.item_id || i}`}
+                              item={item}
+                              color={colorFor(item.exam)}
+                              onDone={plan.markDone}
+                            />
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  )}
+                </>
+              )}
+            </ul>
+          </section>
+
+          {/* SECONDARY — Optional, collapsed by default */}
+          {!focus && optional.length > 0 && (
+            <section className="mt-6">
+              <button
+                type="button"
+                onClick={() => setOptionalOpen((o) => !o)}
+                className="flex w-full items-center justify-between"
+              >
+                <h2 className="font-heading text-[16px] font-semibold text-[#1E2A24]">
+                  <Label k="section.optional" /> · {optional.length}
+                </h2>
+                <ChevronDown
+                  className={`h-4 w-4 text-[#8A867C] transition-transform ${optionalOpen ? "rotate-180" : ""}`}
+                  strokeWidth={1.9}
+                />
+              </button>
+              {optionalOpen && (
+                <ul className="mt-1 divide-y divide-[#F0E9DC]">
+                  {optional.map((item, i) => (
+                    <TodayRow
+                      key={`o-${item.item_id || i}`}
+                      item={item}
+                      color={colorFor(item.exam)}
+                      onDone={plan.markDone}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* Missed today (if any) — collapsed */}
+          {!focus && missedToday.length > 0 && (
+            <section className="mt-6">
+              <button
+                type="button"
+                onClick={() => setMissedOpen((o) => !o)}
+                className="flex w-full items-center justify-between"
+              >
+                <h2 className="font-heading text-[16px] font-semibold text-[#9a4a36]">
+                  <Label k="section.missed" /> · {missedToday.length}
+                </h2>
+                <ChevronDown
+                  className={`h-4 w-4 text-[#8A867C] transition-transform ${missedOpen ? "rotate-180" : ""}`}
+                  strokeWidth={1.9}
+                />
+              </button>
+              {missedOpen && (
+                <ul className="mt-1 divide-y divide-[#F0E9DC]">
+                  {missedToday.map((item, i) => (
+                    <TodayRow key={`x-${item.item_id || i}`} item={item} color={colorFor(item.exam)} onDone={plan.markDone} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {/* De-emphasised footer — next exam countdown + ranking info */}
+          {!focus && (
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#F0E9DC] pt-4 text-[12px] text-[#8A867C]">
+              <div className="flex items-center gap-2">
+                {exam && (
+                  <>
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: colorFor(exam) }} />
+                    <EditableText id={`exam.name.${exam.id}`} className="font-medium text-[#1E2A24]">
+                      {exam.name}
+                    </EditableText>
+                    <span className="font-mono">· {daysUntil(exam.exam_date, today)}d</span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-4">
+                {exam && (
+                  <Link
+                    to="/exams/$examId"
+                    params={{ examId: exam.id }}
+                    className="font-medium text-[#2E4739] hover:underline"
+                  >
+                    Open workspace
+                  </Link>
+                )}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setRankingOpen((o) => !o)}
+                    aria-label="How it's ranked"
+                    className="text-[#8A867C] transition-colors hover:text-[#2E4739]"
+                  >
+                    <Info className="h-4 w-4" strokeWidth={1.8} />
+                  </button>
+                  {rankingOpen && (
+                    <div className="absolute right-0 z-20 mt-2 w-64 rounded-2xl border border-[#E2D8C7] bg-white p-3 text-[11.5px] leading-relaxed text-[#6B6A60] shadow-lg">
+                      <p className="font-semibold text-[#1E2A24]">
+                        <EditableText id="today.ranked">How it's ranked</EditableText>
+                      </p>
+                      <p className="mt-1">
+                        frequency × familiarity gap = priority. High-frequency topics you barely know start tomorrow and
+                        repeat at growing intervals.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
 
-      <section className="mt-10">
-        <div className="flex items-baseline justify-between">
-          <h2 className="font-heading text-[22px] font-semibold text-[#1E2A24]">
-            <EditableText id="today.test.heading">Test it before you trust it</EditableText>
-          </h2>
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#8A867C]">
-            <EditableText id="today.test.count">3 methods</EditableText>
-          </span>
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
-          {METHODS.map((method) => (
-            <article
-              key={method.title}
-              className="rounded-[22px] border border-[#E2D8C7] bg-[#FFFDF9] p-5 transition-shadow hover:shadow-[0_20px_40px_-32px_rgba(30,42,36,0.5)]"
-            >
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#F1EADF] text-[#2E4739]">
-                <method.icon className="h-4 w-4" strokeWidth={1.9} />
-              </span>
-              <h3 className="mt-3 font-heading text-[16px] font-semibold text-[#1E2A24]">{method.title}</h3>
-              <p className="mt-1.5 text-[12px] leading-relaxed text-[#6B6A60]">{method.body}</p>
-              <p className="mt-3 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#B9AE9B]">{method.tag}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
       <RebalancePreviewDialog
         open={plan.previewOpen}
-        onOpenChange={(o) => { if (!o) plan.cancelPreview(); }}
+        onOpenChange={(o) => {
+          if (!o) plan.cancelPreview();
+        }}
         preview={plan.preview}
         onApply={plan.applyPreview}
         applying={plan.busy}
