@@ -10,7 +10,7 @@ import { toast } from "sonner";
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#F1EADF] disabled:opacity-50";
 
-export default function TopicRow({ topic, maxFrequency, nextReview, onChange }) {
+export default function TopicRow({ topic, maxFrequency, nextReview, onChange, indent }) {
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -43,7 +43,7 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange }) 
 
   return (
     <>
-      <div className="grid grid-cols-1 items-center gap-2 px-4 py-3 transition-colors hover:bg-[#FBF7F0] md:grid-cols-[1fr_120px_150px_110px_96px] md:gap-3">
+      <div className={`grid grid-cols-1 items-center gap-2 px-4 py-3 transition-colors hover:bg-[#FBF7F0] md:grid-cols-[1fr_120px_150px_110px_96px] md:gap-3 ${indent ? "pl-8" : ""}`}>
         <Link to="/topics/$topicId" params={{ topicId: topic.id }} className="min-w-0">
           <p className="truncate text-[13.5px] font-medium text-[#1E2A24] hover:underline">{topic.title}</p>
           {topic.summary && <p className="mt-0.5 line-clamp-1 text-[11px] text-[#8A867C]">{topic.summary}</p>}

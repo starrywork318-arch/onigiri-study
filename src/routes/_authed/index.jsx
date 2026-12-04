@@ -58,7 +58,7 @@ function TodayPage() {
     .filter((item) => item.exam_date && daysUntil(item.exam_date, today) >= 0)
     .sort((a, b) => String(a.exam_date).localeCompare(String(b.exam_date)))[0];
 
-  const topics = exam ? state.topics.filter((topic) => topic.exam_id === exam.id) : [];
+  const topics = exam ? state.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
   const schedule = exam ? buildSchedule(topics, exam.exam_date, today) : [];
   const block = schedule[0];
 

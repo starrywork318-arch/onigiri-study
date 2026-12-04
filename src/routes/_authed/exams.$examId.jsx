@@ -71,8 +71,9 @@ function ExamPage() {
   const { exam, topics } = state;
   const schedule = buildSchedule(topics, exam.exam_date);
   const left = daysUntil(exam.exam_date);
-  const covered = topics.filter((topic) => topic.familiarity !== "never").length;
-  const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
+  const leaves = topics.filter((topic) => !topic.is_heading);
+  const covered = leaves.filter((topic) => topic.familiarity !== "never").length;
+  const teachable = leaves.filter((topic) => topic.familiarity === "teach").length;
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
@@ -104,7 +105,7 @@ function ExamPage() {
           <div className="h-8 w-px bg-[#EFE7D9]" />
           <div>
             <p className="font-heading text-[24px] font-semibold leading-none text-[#1E2A24]">{covered}</p>
-            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">of {topics.length} started</p>
+            <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">of {leaves.length} started</p>
           </div>
           <div className="h-8 w-px bg-[#EFE7D9]" />
           <div>
@@ -133,7 +134,7 @@ function ExamPage() {
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
-            Topics <span className="text-[#B9AE9B]">({topics.length})</span>
+            Topics <span className="text-[#B9AE9B]">({leaves.length})</span>
           </h2>
           <div className="flex w-full max-w-sm items-center gap-2">
             <input

@@ -24,6 +24,36 @@ const TOPIC_SCHEMA = {
   required: ["topics"],
 };
 
+const GROUP_SCHEMA = {
+  type: "object",
+  properties: {
+    groups: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          heading: { type: "string" },
+          subtopics: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                title: { type: "string" },
+                summary: { type: "string" },
+                key_terms: { type: "array", items: { type: "string" } },
+                appearances: { type: "number" },
+              },
+              required: ["title"],
+            },
+          },
+        },
+        required: ["heading", "subtopics"],
+      },
+    },
+  },
+  required: ["groups"],
+};
+
 function examLabel(exam) {
   return [exam?.course_code, exam?.name].filter(Boolean).join(" · ");
 }
@@ -55,57 +85,85 @@ export const analyseMaterials = createServerFn({ method: "POST" })
 
     const prompt =
       data.kind === "notes"
-        ? `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nRead the attached notes and extract every distinct examinable topic.\nRules:\n- 8 to 30 topics, each a short title a student would recognise (max 9 words).\n- Merge overlapping or duplicated material into a single topic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms taken from the notes.\n- "appearances": 0 for every topic (notes are not a past paper).\n- Only include content actually present in the notes.`
-        : `You analyse past exam papers for a university student building a study plan.\nCourse: ${examLabel(exam)}.\nRead the attached past paper and identify every topic or question theme it tests.\nRules:\n- Each topic gets a short title a student would recognise (max 9 words).\n- Merge near-duplicate question themes into a single topic.\n- "summary": 1-2 sentences on what the paper asked about that topic.\n- "key_terms": up to 5 precise terms the paper used.\n- "appearances": the number of separate questions or sub-questions in this paper testing that topic (1 if it appears once).\n- Cover the whole paper.`;
+        ? `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nRead the attached notes and organise every distinct examinable point into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge overlapping material into a single subtopic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms from the notes.\n- "appearances": 0 for every subtopic (notes are not a past paper).\n- Only include content actually present in the notes.`
+        : `You analyse past exam papers for a university student building a study plan.\nCourse: ${examLabel(exam)}.\nRead the attached past paper and organise every topic or question theme it tests into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge near-duplicate question themes into a single subtopic.\n- "summary": 1-2 sentences on what the paper asked about that subtopic.\n- "key_terms": up to 5 precise terms the paper used.\n- "appearances": the number of separate questions or sub-questions testing that subtopic (1 if it appears once).\n- Cover the whole paper.`;
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt,
       file_urls: [data.fileUri],
-      response_json_schema: TOPIC_SCHEMA,
+      response_json_schema: GROUP_SCHEMA,
     });
 
-    const extracted = Array.isArray(result?.topics) ? result.topics : [];
+    const groups = Array.isArray(result?.groups) ? result.groups : [];
     const existing = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
-    const byTitle = new Map(existing.map((topic) => [String(topic.title).trim().toLowerCase(), topic]));
+    const headingByTitle = new Map(
+      existing.filter((t) => t.is_heading).map((h) => [String(h.title).trim().toLowerCase(), h])
+    );
+    const subByTitle = new Map(
+      existing.filter((t) => !t.is_heading).map((s) => [String(s.title).trim().toLowerCase(), s])
+    );
 
-    const fresh = [];
+    let added = 0;
     let updated = 0;
+    const freshSubs = [];
 
-    for (const item of extracted) {
-      const title = String(item?.title || "").trim();
-      if (!title) continue;
-      const key = title.toLowerCase();
-      const appearances = Math.max(0, Math.round(Number(item.appearances) || 0));
-      const match = byTitle.get(key);
-
-      if (match) {
-        const patch = {};
-        if (data.kind === "past_paper") patch.frequency = (Number(match.frequency) || 0) + appearances;
-        if (!match.summary && item.summary) patch.summary = String(item.summary).slice(0, 1200);
-        if (Object.keys(patch).length) await base44.entities.Topic.update(match.id, patch);
-        updated += 1;
-        continue;
+    for (const group of groups) {
+      const headingTitle = String(group?.heading || "").trim().slice(0, 180);
+      if (!headingTitle) continue;
+      let heading = headingByTitle.get(headingTitle.toLowerCase());
+      if (!heading) {
+        heading = await base44.entities.Topic.create({
+          exam_id: data.examId,
+          title: headingTitle,
+          is_heading: true,
+          familiarity: "never",
+          verification_method: "none",
+          frequency: 0,
+          source: "manual",
+        });
+        headingByTitle.set(headingTitle.toLowerCase(), heading);
+        added += 1;
       }
 
-      fresh.push({
-        exam_id: data.examId,
-        title: title.slice(0, 180),
-        summary: String(item.summary || "").slice(0, 1200),
-        key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
-        frequency: data.kind === "past_paper" ? appearances : 0,
-        source: data.kind,
-        familiarity: "never",
-        verification_method: "none",
-      });
+      for (const item of group?.subtopics || []) {
+        const title = String(item?.title || "").trim();
+        if (!title) continue;
+        const appearances = Math.max(0, Math.round(Number(item.appearances) || 0));
+        const key = title.toLowerCase();
+        const match = subByTitle.get(key);
+
+        if (match) {
+          const patch = {};
+          if (data.kind === "past_paper") patch.frequency = (Number(match.frequency) || 0) + appearances;
+          if (!match.summary && item.summary) patch.summary = String(item.summary).slice(0, 1200);
+          if (!match.parent_id) patch.parent_id = heading.id;
+          if (Object.keys(patch).length) await base44.entities.Topic.update(match.id, patch);
+          updated += 1;
+          continue;
+        }
+
+        freshSubs.push({
+          exam_id: data.examId,
+          title: title.slice(0, 180),
+          summary: String(item.summary || "").slice(0, 1200),
+          key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
+          frequency: data.kind === "past_paper" ? appearances : 0,
+          source: data.kind,
+          familiarity: "never",
+          verification_method: "none",
+          parent_id: heading.id,
+        });
+        added += 1;
+      }
     }
 
-    if (fresh.length) await base44.entities.Topic.bulkCreate(fresh);
+    if (freshSubs.length) await base44.entities.Topic.bulkCreate(freshSubs);
     await base44.entities.Exam.update(
       data.examId,
       data.kind === "notes" ? { notes_uri: data.fileUri } : { past_paper_uri: data.fileUri }
     );
 
-    return { added: fresh.length, updated };
+    return { added, updated };
   });
 
 export const generateRecallQuiz = createServerFn({ method: "POST" })
@@ -407,13 +465,10 @@ export const subdivideTopic = createServerFn({ method: "POST" })
     const topic = await base44.entities.Topic.get(data.topicId);
     const exam = await base44.entities.Exam.get(topic.exam_id);
 
-    const prompt =
-      `Break this exam topic into 2-5 smaller, distinct examinable sub-topics.\n` +
-      `Course: ${examLabel(exam)}.\n` +
-      `Topic: ${topic.title}\n` +
-      (topic.summary ? `Summary: ${topic.summary}\n` : "") +
-      (topic.key_terms?.length ? `Key terms: ${topic.key_terms.join(", ")}\n` : "") +
-      `Rules:\n- Each sub-topic gets a short title a student would recognise (max 9 words).\n- "summary": 1-2 sentences on what to test for that sub-topic.\n- "key_terms": up to 5 precise terms.\n- "appearances": 0.\n- Cover the whole topic with no overlap between sub-topics.`;
+    const isHeading = Boolean(topic.is_heading);
+    const prompt = isHeading
+      ? `Suggest 2-5 examinable subtopics that belong under this heading, for a university student.\nCourse: ${examLabel(exam)}.\nHeading: ${topic.title}\nRules:\n- Each subtopic gets a short title a student would recognise (max 9 words).\n- "summary": 1-2 sentences on what to test.\n- "key_terms": up to 5 precise terms.\n- "appearances": 0.\n- Cover the heading with no overlap.`
+      : `Break this exam subtopic into 2-5 smaller, distinct examinable sub-topics.\nCourse: ${examLabel(exam)}.\nTopic: ${topic.title}\n${topic.summary ? `Summary: ${topic.summary}\n` : ""}${topic.key_terms?.length ? `Key terms: ${topic.key_terms.join(", ")}\n` : ""}Rules:\n- Each sub-topic gets a short title a student would recognise (max 9 words).\n- "summary": 1-2 sentences on what to test.\n- "key_terms": up to 5 precise terms.\n- "appearances": 0.\n- Cover the subtopic with no overlap.`;
 
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt,
@@ -430,19 +485,21 @@ export const subdivideTopic = createServerFn({ method: "POST" })
 
     if (!extracted.length) return { added: 0 };
 
+    const parentId = isHeading ? topic.id : topic.parent_id || null;
     const share = Math.max(1, Math.round((Number(topic.frequency) || 1) / extracted.length));
     const children = extracted.map((item) => ({
       exam_id: topic.exam_id,
       title: item.title,
       summary: item.summary,
       key_terms: item.key_terms,
-      frequency: share,
+      frequency: isHeading ? 0 : share,
       source: topic.source || "manual",
       familiarity: "never",
       verification_method: "none",
+      parent_id: parentId,
     }));
 
     await base44.entities.Topic.bulkCreate(children);
-    await base44.entities.Topic.delete(topic.id);
+    if (!isHeading) await base44.entities.Topic.delete(topic.id);
     return { added: children.length };
   });

@@ -1,8 +1,20 @@
+import { useState } from "react";
 import TopicRow from "@/components/TopicRow";
+import HeadingRow from "@/components/HeadingRow";
 import { formatDayLabel } from "@/lib/scheduler";
 
 export default function TopicTable({ topics = [], schedule = [], onChange }) {
-  const maxFrequency = topics.reduce((max, topic) => Math.max(max, Number(topic.frequency) || 0), 1);
+  const [expanded, setExpanded] = useState({});
+
+  const headings = topics.filter((t) => t.is_heading);
+  const leaves = topics.filter((t) => !t.is_heading);
+  const byParent = {};
+  leaves.forEach((topic) => {
+    const key = topic.parent_id || "__orphan";
+    (byParent[key] ||= []).push(topic);
+  });
+
+  const maxFrequency = leaves.reduce((max, topic) => Math.max(max, Number(topic.frequency) || 0), 1);
 
   const nextReview = (topicId) => {
     const day = schedule.find((entry) =>
@@ -19,26 +31,67 @@ export default function TopicTable({ topics = [], schedule = [], onChange }) {
     );
   }
 
+  const orphans = byParent["__orphan"] || [];
+  const toggle = (id) => setExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+
   return (
     <div className="overflow-hidden rounded-[22px] border border-[#E2D8C7] bg-white">
-      <div className="hidden grid-cols-[1fr_120px_150px_110px_96px] gap-3 border-b border-[#EFE7D9] bg-[#FBF7F0] px-4 py-2 font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#8A867C] md:grid">
-        <span>Topic</span>
-        <span>Past papers</span>
-        <span>Familiarity</span>
-        <span>Next review</span>
-        <span />
-      </div>
-      <div className="divide-y divide-[#F3EBDE]">
-        {topics.map((topic) => (
-          <TopicRow
-            key={topic.id}
-            topic={topic}
-            maxFrequency={maxFrequency}
-            nextReview={nextReview(topic.id)}
-            onChange={onChange}
-          />
-        ))}
-      </div>
+      {headings.map((heading) => {
+        const children = byParent[heading.id] || [];
+        const isOpen = Boolean(expanded[heading.id]);
+        return (
+          <div key={heading.id} className="border-b border-[#F3EBDE] last:border-0">
+            <HeadingRow
+              heading={heading}
+              children={children}
+              expanded={isOpen}
+              onToggle={() => toggle(heading.id)}
+              onChange={onChange}
+            />
+            {isOpen && (
+              <div className="divide-y divide-[#F7F1E6] bg-[#FCFAF5]">
+                {children.length === 0 ? (
+                  <p className="px-5 py-3 text-[11.5px] text-[#A9A296]">
+                    No subtopics yet — use “Add subtopics with AI” on the heading.
+                  </p>
+                ) : (
+                  children.map((topic) => (
+                    <TopicRow
+                      key={topic.id}
+                      topic={topic}
+                      maxFrequency={maxFrequency}
+                      nextReview={nextReview(topic.id)}
+                      onChange={onChange}
+                      indent
+                    />
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {orphans.length > 0 && (
+        <div className="border-b border-[#F3EBDE] last:border-0">
+          <div className="flex items-center gap-2 bg-[#FBF7F0] px-4 py-2.5">
+            <span className="font-mono text-[9.5px] uppercase tracking-[0.14em] text-[#8A867C]">Ungrouped</span>
+            <span className="font-mono text-[10px] text-[#B9AE9B]">{orphans.length}</span>
+          </div>
+          <div className="divide-y divide-[#F7F1E6]">
+            {orphans.map((topic) => (
+              <TopicRow
+                key={topic.id}
+                topic={topic}
+                maxFrequency={maxFrequency}
+                nextReview={nextReview(topic.id)}
+                onChange={onChange}
+                indent
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

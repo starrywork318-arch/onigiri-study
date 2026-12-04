@@ -93,6 +93,7 @@ export function priorityFor(topic, maxFrequency, fromISO = todayISO()) {
 // Anki-style spacing: the better you know a topic the later it starts and the
 // wider it spreads; the more often it is examined the more repetitions it gets.
 export function buildSchedule(topics = [], examDate, fromISO = todayISO(), options = {}) {
+  const studyable = topics.filter((t) => t && !t.is_heading);
   const mustCap = options.mustCap ?? 5;
   const optionalCap = options.optionalCap ?? 4;
   const examMs = toMs(examDate);
@@ -104,9 +105,9 @@ export function buildSchedule(topics = [], examDate, fromISO = todayISO(), optio
     return { date, label: formatDayLabel(date), reviews: [] };
   });
 
-  const maxFrequency = topics.reduce((max, topic) => Math.max(max, Number(topic?.frequency) || 0), 0);
+  const maxFrequency = studyable.reduce((max, topic) => Math.max(max, Number(topic?.frequency) || 0), 0);
 
-  topics.forEach((topic) => {
+  studyable.forEach((topic) => {
     const mastery = masteryFor(topic, fromISO);
     const dueRecheck = topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0;
     const priority = priorityFor(topic, maxFrequency, fromISO) + (dueRecheck ? 5 : 0);
@@ -219,7 +220,7 @@ export function buildSeasonPlan(exams = [], allTopics = [], fromISO = todayISO()
 
   const due = [];
   const examSummaries = upcoming.map((exam) => {
-    const topics = allTopics.filter((topic) => topic.exam_id === exam.id);
+    const topics = allTopics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading);
     const dLeft = Math.max(0, daysUntil(exam.exam_date, fromISO));
     const urgency = dLeft <= 0 ? 1 : 1 / (1 + dLeft / 10);
     const schedule = buildSchedule(topics, exam.exam_date, fromISO);
@@ -244,6 +245,7 @@ export function buildSeasonPlan(exams = [], allTopics = [], fromISO = todayISO()
   const recheck = allTopics
     .filter(
       (topic) =>
+        !topic.is_heading &&
         topic.verification_method && topic.verification_method !== "none" &&
         topic.recheck_at && daysUntil(topic.recheck_at, fromISO) <= 0
     )

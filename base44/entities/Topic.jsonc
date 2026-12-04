@@ -6,6 +6,15 @@
       "type": "string",
       "description": "Exam this topic belongs to"
     },
+    "parent_id": {
+      "type": "string",
+      "description": "Id of the grand heading this subtopic belongs to; empty for a heading"
+    },
+    "is_heading": {
+      "type": "boolean",
+      "default": false,
+      "description": "True for a grand heading (roll-up only), false for a studyable subtopic"
+    },
     "title": {
       "type": "string",
       "description": "Short examinable topic title"
