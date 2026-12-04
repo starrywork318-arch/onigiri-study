@@ -53,6 +53,11 @@ export default function TodayRow({ item, color, onDone }) {
           <span className="hidden sm:inline">re-verify</span>
         </span>
       )}
+      {item.manual && (
+        <span className="shrink-0 rounded-full border border-[#E2D8C7] bg-[#FBF7F0] px-1.5 py-0.5 text-[9px] font-medium text-[#6B6A60]">
+          manual
+        </span>
+      )}
     </div>
   );
 }

@@ -52,6 +52,11 @@
     "priority": {
       "type": "number",
       "description": "Placement priority used by the rebalance engine"
+    },
+    "manual": {
+      "type": "boolean",
+      "default": false,
+      "description": "True when the student manually moved or placed this session. Manual sessions are locked in place during rebalance and never silently overwritten; only auto-planned sessions are reshuffled."
     }
   },
   "required": [

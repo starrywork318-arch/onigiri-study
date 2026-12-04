@@ -20,6 +20,9 @@ export default function RebalancePreviewDialog({ open, onOpenChange, preview, on
               <span className="font-semibold">{p.items_moved}</span> item{p.items_moved === 1 ? "" : "s"} move to a new day.
               {p.unplaced > 0 && <span className="ml-1 text-rose-600">· {p.unplaced} couldn't fit.</span>}
             </p>
+            <p className="text-[11px] text-[#8A867C]">
+              Sessions you moved yourself stay put — only auto-planned sessions are reshuffled.
+            </p>
 
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Next 14 days — load before → after</p>

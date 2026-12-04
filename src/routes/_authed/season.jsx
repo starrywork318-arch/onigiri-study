@@ -181,16 +181,33 @@ function SeasonPage() {
 
   // Manual move: update the persisted item's date, then refresh. Preserved
   // unless a later rebalance (exam change / missed days) overrides it.
+  // Manual move: mark the item manual so a later rebalance keeps it in place,
+  // then persist the new date.
   const moveSession = async (itemId, newDate) => {
     if (!itemId || !newDate) return;
-    patchItem(itemId, { date: newDate });
+    patchItem(itemId, { date: newDate, manual: true });
     try {
-      await base44.entities.ScheduledItem.update(itemId, { date: newDate });
+      await base44.entities.ScheduledItem.update(itemId, { date: newDate, manual: true });
       await invalidateItems();
       toast.success("Session moved.");
     } catch {
       await invalidateItems();
       toast.error("Could not move that session.");
+    }
+  };
+
+  // Remove a single session from the plan. The topic's other sessions (and the
+  // topic itself) are kept; a topic with no sessions left shows under
+  // "Unscheduled topics" so the student can decide what to do.
+  const removeSession = async (itemId) => {
+    if (!itemId) return;
+    try {
+      await base44.entities.ScheduledItem.delete(itemId);
+      await invalidateItems();
+      toast("Session removed from the plan.");
+    } catch {
+      await invalidateItems();
+      toast.error("Could not remove that session.");
     }
   };
 
@@ -430,6 +447,7 @@ function SeasonPage() {
               today={today}
               onDone={markDone}
               onMove={moveSession}
+              onRemove={removeSession}
             />
           </section>
 
@@ -442,6 +460,7 @@ function SeasonPage() {
               today={today}
               onDone={markDone}
               onMove={moveSession}
+              onRemove={removeSession}
             />
           </section>
 

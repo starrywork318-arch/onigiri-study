@@ -191,7 +191,7 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
   const stamp = (it, kind) => {
     const topic = topicById.get(it.topic_id);
     const exam = examById.get(it.exam_id);
-    return { item_id: it.id, topic, exam, kind, heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
+    return { item_id: it.id, topic, exam, kind, manual: Boolean(it.manual), heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
   };
   for (const it of items) {
     const d = String(it.date).slice(0, 10);

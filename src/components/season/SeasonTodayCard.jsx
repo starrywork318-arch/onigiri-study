@@ -5,7 +5,7 @@ import EditableText from "@/components/EditableText";
 
 // Section C — today's plan, always prominent: sessions, estimated duration
 // and a mark-done control on each row.
-export default function SeasonTodayCard({ date, day, colors, today, onDone, onMove }) {
+export default function SeasonTodayCard({ date, day, colors, today, onDone, onMove, onRemove }) {
   const items = day ? [...day.recheck, ...day.must, ...day.optional] : [];
   const completed = day?.completed || [];
   const missed = day?.missed || [];
@@ -34,7 +34,7 @@ export default function SeasonTodayCard({ date, day, colors, today, onDone, onMo
         ) : (
           <>
             {items.map((it, i) => (
-              <TimelineSession key={`t-${it.item_id || i}`} item={it} color={colorFor(it.exam)} today={today} onDone={onDone} onMove={onMove} />
+              <TimelineSession key={`t-${it.item_id || i}`} item={it} color={colorFor(it.exam)} today={today} onDone={onDone} onMove={onMove} onRemove={onRemove} />
             ))}
             {missed.map((it, i) => (
               <TimelineSession key={`tm-${it.item_id || i}`} item={{ ...it, kind: "missed" }} color={colorFor(it.exam)} today={today} onMove={onMove} />

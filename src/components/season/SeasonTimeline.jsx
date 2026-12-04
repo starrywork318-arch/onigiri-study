@@ -11,7 +11,7 @@ const DOW = (iso) => new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { 
 // of the current week) is expanded by default; future weeks are collapsed and
 // expand on click. Inside an expanded week each date is itself expandable, with
 // today's date open by default.
-export default function SeasonTimeline({ weeks, days, colors, today, onDone, onMove }) {
+export default function SeasonTimeline({ weeks, days, colors, today, onDone, onMove, onRemove }) {
   const [openWeeks, setOpenWeeks] = useState(() => new Set([0]));
   const [openDays, setOpenDays] = useState(() => new Set([today]));
   const colorFor = (exam) => (exam ? colors?.get(exam.id) || "#2E4739" : "#2E4739");
@@ -114,6 +114,7 @@ export default function SeasonTimeline({ weeks, days, colors, today, onDone, onM
                                   today={today}
                                   onDone={onDone}
                                   onMove={onMove}
+                                  onRemove={onRemove}
                                 />
                               ))}
                               {missed.map((it, i) => (

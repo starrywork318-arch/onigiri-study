@@ -54,8 +54,30 @@ export function computeRebalance(items, exams, settings, today) {
     .filter((it) => it.status !== "done")
     .map((it) => ({ ...it, exam: examsById.get(it.exam_id), topic: it.topic, today }));
 
+  // Sessions the student moved themselves are locked in place — they consume
+  // capacity first, then auto-planned sessions fill the remaining days. A
+  // manual session whose date is no longer possible (the exam moved earlier, or
+  // the date slipped into the past) falls back to automatic placement instead
+  // of being silently dropped or kept on an impossible day.
+  const manualValid = (item) => {
+    const exam = examsById.get(item.exam_id);
+    if (!exam) return false;
+    const d = String(item.date).slice(0, 10);
+    return d >= today && d < String(exam.exam_date).slice(0, 10);
+  };
+  const manualItems = enriched.filter((it) => it.manual && manualValid(it));
+  const autoItems = enriched.filter((it) => !(it.manual && manualValid(it)));
+
+  const placement = new Map();
+  const unplaced = [];
+  for (const item of manualItems) {
+    const date = String(item.date).slice(0, 10);
+    placement.set(item.id, date);
+    dayLoad.set(date, (dayLoad.get(date) || 0) + MINUTES[item.kind]);
+  }
+
   // Must-study first so they are never silently dropped; within that, the priority order.
-  enriched.sort((a, b) => {
+  autoItems.sort((a, b) => {
     const ka = priorityKey(a);
     const kb = priorityKey(b);
     for (let i = 0; i < ka.length; i++) {
@@ -64,9 +86,7 @@ export function computeRebalance(items, exams, settings, today) {
     return 0;
   });
 
-  const placement = new Map();
-  const unplaced = [];
-  for (const item of enriched) {
+  for (const item of autoItems) {
     const days = daysByExam.get(item.exam_id) || [];
     // Pick the available day with the most remaining capacity (spreads backlog).
     let best = null;

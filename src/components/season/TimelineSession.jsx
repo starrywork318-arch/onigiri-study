@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, MoveRight } from "lucide-react";
+import { Check, MoveRight, Trash2 } from "lucide-react";
 import { MINUTES } from "@/lib/season-calendar";
 
 // One session row in the Season timeline: mark-done checkbox, exam colour dot,
-// topic link, subject/system, estimated minutes, and a manual "move to date".
-export default function TimelineSession({ item, color, today, onDone, onMove }) {
+// topic link, subject/system, estimated minutes, a manual "move to date", a
+// "remove from plan" action, and a "manual" tag for sessions the student placed
+// themselves (kept through rebalance).
+export default function TimelineSession({ item, color, today, onDone, onMove, onRemove }) {
   const [moving, setMoving] = useState(false);
   const [date, setDate] = useState("");
   if (!item || !item.topic) return null;
@@ -52,6 +54,11 @@ export default function TimelineSession({ item, color, today, onDone, onMove }) 
       >
         {item.topic.title}
       </Link>
+      {item.manual && (
+        <span className="shrink-0 rounded-full border border-[#E2D8C7] bg-[#FBF7F0] px-1.5 py-0.5 text-[9px] font-medium text-[#6B6A60]">
+          manual
+        </span>
+      )}
       {item.heading && (
         <span className="hidden max-w-[120px] shrink-0 truncate text-[10px] text-[#8A867C] sm:inline">{item.heading}</span>
       )}
@@ -80,6 +87,16 @@ export default function TimelineSession({ item, color, today, onDone, onMove }) 
             <MoveRight className="h-3.5 w-3.5" />
           </button>
         )
+      )}
+      {onRemove && !done && !missed && item.item_id && (
+        <button
+          type="button"
+          onClick={() => onRemove(item.item_id)}
+          title="Remove from plan"
+          className="grid h-5 w-5 shrink-0 place-items-center rounded text-[#8A867C] transition-colors hover:bg-[#FBE6E6] hover:text-rose-600"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       )}
     </div>
   );
