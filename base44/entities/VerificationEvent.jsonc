@@ -1,0 +1,102 @@
+{
+  "name": "VerificationEvent",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this verification event belongs to"
+    },
+    "topic_id": {
+      "type": "string",
+      "description": "Subtopic this event verified"
+    },
+    "method": {
+      "type": "string",
+      "enum": [
+        "self",
+        "quiz",
+        "teach"
+      ],
+      "enumColors": [
+        "purple",
+        "blue",
+        "green"
+      ],
+      "description": "How this verification was produced: self-rate, the 40-question quiz, or the teach-it session."
+    },
+    "rating": {
+      "type": "number",
+      "description": "FSRS rating used for this event: 1 again, 2 hard, 3 good, 4 easy. For self-rate this is the user's own choice; for quiz/teach it is the score-derived rating. Review/audit only \u2014 never feeds back into stability/difficulty."
+    },
+    "familiarity_before": {
+      "type": "string",
+      "description": "Familiarity level before this event"
+    },
+    "familiarity_after": {
+      "type": "string",
+      "description": "Familiarity level set by this event"
+    },
+    "score": {
+      "type": "number",
+      "description": "Quiz score (out of total) or teach score (0-100), for quiz/teach events"
+    },
+    "passed": {
+      "type": "boolean",
+      "description": "Whether a quiz/teach event passed"
+    },
+    "ref_id": {
+      "type": "string",
+      "description": "Id of the QuizAttempt or TeachSession for quiz/teach events"
+    },
+    "note": {
+      "type": "string",
+      "description": "Short note, e.g. the self-rated level or 'recency'"
+    }
+  },
+  "required": [
+    "exam_id",
+    "topic_id",
+    "method"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

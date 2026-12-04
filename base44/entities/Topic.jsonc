@@ -98,15 +98,18 @@
         "none",
         "teach",
         "recall",
-        "skim"
+        "skim",
+        "self"
       ],
       "enumColors": [
         "gray",
         "green",
         "blue",
-        "yellow"
+        "yellow",
+        "purple"
       ],
-      "default": "none"
+      "default": "none",
+      "description": "How familiarity was last verified: teach-it, quiz (recall), recency skim, self-rate, or none (unverified)."
     },
     "recall_score": {
       "type": "number",

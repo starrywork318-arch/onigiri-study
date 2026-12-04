@@ -681,7 +681,7 @@ export const gradeRecallQuiz = createServerFn({ method: "POST" })
     const total = data.questions.length;
     const passed = total > 0 && score / total >= 0.7;
 
-    await base44.entities.QuizAttempt.create({
+    const attempt = await base44.entities.QuizAttempt.create({
       exam_id: topic.exam_id,
       topic_id: topic.id,
       topic_title: topic.title,
@@ -701,6 +701,17 @@ export const gradeRecallQuiz = createServerFn({ method: "POST" })
       familiarity: nextLevel,
       verification_method: "recall",
       recall_score: Math.max(Number(topic.recall_score) || 0, score),
+    });
+    await base44.entities.VerificationEvent.create({
+      exam_id: topic.exam_id,
+      topic_id: topic.id,
+      method: "quiz",
+      rating,
+      familiarity_before: topic.familiarity || "never",
+      familiarity_after: nextLevel,
+      score,
+      passed,
+      ref_id: attempt.id,
     });
 
     return { score, total, passed, results };
@@ -778,7 +789,7 @@ export const evaluateTeach = createServerFn({ method: "POST" })
     const passed = Boolean(result?.passed);
     const score = Math.max(0, Math.min(100, Math.round(Number(result?.score) || 0)));
 
-    await base44.entities.TeachSession.create({
+    const session = await base44.entities.TeachSession.create({
       exam_id: topic.exam_id,
       topic_id: topic.id,
       topic_title: topic.title,
@@ -792,6 +803,17 @@ export const evaluateTeach = createServerFn({ method: "POST" })
     const nextLevel = passed ? "teach" : dropLevel(topic.familiarity);
     const recheck = applyRecheck(topic, rating);
     await base44.entities.Topic.update(topic.id, { ...recheck, familiarity: nextLevel, verification_method: "teach" });
+    await base44.entities.VerificationEvent.create({
+      exam_id: topic.exam_id,
+      topic_id: topic.id,
+      method: "teach",
+      rating,
+      familiarity_before: topic.familiarity || "never",
+      familiarity_after: nextLevel,
+      score,
+      passed,
+      ref_id: session.id,
+    });
 
     return {
       passed,
@@ -800,6 +822,60 @@ export const evaluateTeach = createServerFn({ method: "POST" })
       strengths: Array.isArray(result?.strengths) ? result.strengths.slice(0, 3) : [],
       gaps: Array.isArray(result?.gaps) ? result.gaps.slice(0, 3) : [],
     };
+  });
+
+// Self-rate: the user sets familiarity + their own FSRS confidence (again/hard/
+// good/easy) directly. The chosen rating is passed straight into applyRecheck()
+// with no adjustment — the user's stated confidence is taken at face value.
+// "never" always maps to rating 1; "skimmed" keeps the recency-based rating 2
+// (and the last-revised date). The FSRS formulas are unchanged; only the rating
+// source differs. Logs a VerificationEvent (method "self") for audit; that record
+// never feeds back into stability/difficulty.
+export const selfRateTopic = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      topicId: z.string().min(1),
+      level: z.enum(["never", "skimmed", "recall", "teach"]),
+      rating: z.number().int().min(1).max(4).optional(),
+      lastRevisedDate: z.string().max(10).optional(),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const before = topic.familiarity || "never";
+    let rating;
+    let nextLevel;
+    let method;
+    if (data.level === "never") {
+      rating = 1;
+      nextLevel = "never";
+      method = "self";
+    } else if (data.level === "skimmed") {
+      rating = 2;
+      nextLevel = "skimmed";
+      method = "skim";
+    } else {
+      if (!data.rating) throw new Error("Confidence rating is required for recall/teach.");
+      rating = Number(data.rating);
+      nextLevel = data.level;
+      method = "self";
+    }
+    const patch = { familiarity: nextLevel, verification_method: method };
+    if (data.level === "skimmed" && data.lastRevisedDate) patch.last_revised_date = data.lastRevisedDate;
+    const recheck = applyRecheck(topic, rating);
+    await base44.entities.Topic.update(topic.id, { ...patch, ...recheck });
+    await base44.entities.VerificationEvent.create({
+      exam_id: topic.exam_id,
+      topic_id: topic.id,
+      method: "self",
+      rating,
+      familiarity_before: before,
+      familiarity_after: nextLevel,
+      note: data.level === "skimmed" ? "recency" : `${data.level}:${rating}`,
+    });
+    return { ok: true, rating, recheck_at: recheck.recheck_at, familiarity: nextLevel, stability: recheck.stability, difficulty: recheck.difficulty };
   });
 
 export const importSchedule = createServerFn({ method: "POST" })

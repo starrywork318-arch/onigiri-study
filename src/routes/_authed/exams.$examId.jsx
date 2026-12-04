@@ -264,9 +264,18 @@ function ExamPage() {
 
       <section className="mt-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
-            <EditableText id="exam.topics.heading">Topics</EditableText> <span className="text-[#B9AE9B]">({leaves.length})</span>
-          </h2>
+          <div className="flex items-center gap-3">
+            <h2 className="font-heading text-[20px] font-semibold text-[#1E2A24]">
+              <EditableText id="exam.topics.heading">Topics</EditableText> <span className="text-[#B9AE9B]">({leaves.length})</span>
+            </h2>
+            <Link
+              to="/set-familiarity/$examId"
+              params={{ examId }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-3.5 py-1.5 text-[12px] font-semibold text-[#FBF7F0] hover:bg-[#243a2e]"
+            >
+              Set familiarity
+            </Link>
+          </div>
           <div className="flex w-full max-w-sm items-center gap-2">
             <input
               value={newTopic}

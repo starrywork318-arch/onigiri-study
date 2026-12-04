@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { z } from "zod";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, BadgeCheck, Pencil } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -8,9 +9,11 @@ import TeachPanel from "@/components/TeachPanel";
 import RecallPanel from "@/components/RecallPanel";
 import SkimPanel from "@/components/SkimPanel";
 import TopicEditDialog from "@/components/TopicEditDialog";
+import FamiliarityPicker from "@/components/FamiliarityPicker";
 import { Label } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/topics/$topicId")({
+  validateSearch: z.object({ tab: z.enum(["teach", "recall", "skim", "self"]).optional() }),
   component: TopicPage,
 });
 
@@ -18,12 +21,14 @@ const TABS = [
   { id: "teach", key: "method.teach" },
   { id: "recall", key: "method.recall" },
   { id: "skim", key: "method.skim" },
+  { id: "self", label: "Self-rate" },
 ];
 
 function TopicPage() {
   const { topicId } = Route.useParams();
+  const search = Route.useSearch();
   const [state, setState] = useState({ loading: true, topic: null, exam: null });
-  const [tab, setTab] = useState("teach");
+  const [tab, setTab] = useState(search.tab || "teach");
   const [editOpen, setEditOpen] = useState(false);
 
   const load = useCallback(async () => {
@@ -145,7 +150,7 @@ function TopicPage() {
               tab === item.id ? "bg-[#2E4739] text-[#FBF7F0]" : "text-[#6B6A60] hover:bg-[#F7F1E6]"
             }`}
           >
-            <Label k={item.key} className="max-w-[140px]" />
+            {item.label ? item.label : <Label k={item.key} className="max-w-[140px]" />}
           </button>
         ))}
       </div>
@@ -154,6 +159,7 @@ function TopicPage() {
         {tab === "teach" && <TeachPanel topic={topic} onVerified={load} />}
         {tab === "recall" && <RecallPanel topic={topic} onVerified={load} />}
         {tab === "skim" && <SkimPanel topic={topic} onVerified={load} />}
+        {tab === "self" && <FamiliarityPicker topic={topic} onSaved={load} onTest={(m) => setTab(m)} />}
       </div>
 
       {editOpen && (

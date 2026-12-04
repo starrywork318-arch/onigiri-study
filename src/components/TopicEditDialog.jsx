@@ -42,7 +42,6 @@ export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
       summary: topic.summary || "",
       key_terms: (topic.key_terms || []).join(", "),
       frequency: topic.frequency || 0,
-      familiarity: topic.familiarity || "never",
       last_revised_date: topic.last_revised_date || "",
       manual_priority: topic.manual_priority || "none",
       manual_classification: topic.manual_classification || "auto",
@@ -75,7 +74,6 @@ export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
           .slice(0, 8),
         frequency: nextFreq,
         frequency_manual: nextFreq !== (Number(topic.frequency) || 0) ? true : Boolean(topic.frequency_manual),
-        familiarity: form.familiarity,
         last_revised_date: form.last_revised_date || undefined,
         manual_priority: form.manual_priority,
         manual_classification: form.manual_classification,
@@ -125,14 +123,6 @@ export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
             <label className="block text-[11px] font-medium text-[#6B6A60]">
               Past-paper frequency
               <input type="number" min="0" value={form.frequency} onChange={set("frequency")} className={fieldClass} />
-            </label>
-            <label className="block text-[11px] font-medium text-[#6B6A60]">
-              Familiarity
-              <select value={form.familiarity} onChange={set("familiarity")} className={fieldClass}>
-                {FAMILIARITY_OPTIONS.map(([value, key]) => (
-                  <option key={value} value={value}>{t(key)}</option>
-                ))}
-              </select>
             </label>
           </div>
           <div className="grid grid-cols-2 gap-3">
