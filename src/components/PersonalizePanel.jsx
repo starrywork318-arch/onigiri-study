@@ -122,7 +122,7 @@ function Body() {
         </div>
       ))}
 
-      <div className="pt-1">
+      <div className="sticky bottom-0 -mx-5 mt-2 border-t border-[#EFE7D9] bg-white px-5 pb-4 pt-3">
         <button
           type="button"
           onClick={() => setConfirmAll(true)}

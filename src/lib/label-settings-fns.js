@@ -4,14 +4,24 @@ import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
 
 // Per-user label overrides: one settings record holds the full {key -> name}
-// map. The client keeps names in localStorage as the source of truth (zero
-// extra list calls on page load) and write-throughs here on edit. The server
-// record is the per-user backup / cross-device store.
+// map. The client keeps names in localStorage for instant display and
+// write-throughs here on edit. On mount it also reads the server record (via
+// this server function — an RPC, not a client entity_list call, so the client
+// list-call counter is unchanged) so names survive a localStorage clear and
+// sync across devices.
 
 async function getRecord(b) {
   const arr = asList(await b.entities.LabelSettings.list({ limit: 1 }));
   return arr[0] || null;
 }
+
+export const getLabelSettings = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    const b = context.getBase44();
+    const rec = await getRecord(b);
+    return { overrides: rec?.overrides || {} };
+  });
 
 export const saveLabelOverrides = createServerFn({ method: "POST" })
   .middleware([requireUser])

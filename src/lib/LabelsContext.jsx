@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { getDefault, resolveName, validateName, groupOf, allKeys } from "@/lib/labels";
-import { saveLabelOverrides, resetLabelOverrides } from "@/lib/label-settings-fns";
+import { saveLabelOverrides, resetLabelOverrides, getLabelSettings } from "@/lib/label-settings-fns";
 import { toast } from "sonner";
 
 // Personalization layer: stable keys everywhere in logic, display names from
@@ -38,6 +38,7 @@ export function LabelsProvider({ children }) {
   const overridesRef = useRef(overrides);
   overridesRef.current = overrides;
   const timer = useRef(null);
+  const editedRef = useRef(false); // true once the user changes anything; guards the server load from clobbering an edit
 
   const persist = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -47,6 +48,28 @@ export function LabelsProvider({ children }) {
         /* silent: localStorage is truth on the client */
       });
     }, 900);
+  }, []);
+
+  // Pull the per-user overrides from the server once on mount so names survive
+  // a localStorage clear and sync across devices. A server-function RPC, not a
+  // client entity_list call, so the client list-call counter is unchanged. If it
+  // fails, localStorage/defaults remain — never blank labels or raw keys.
+  useEffect(() => {
+    let alive = true;
+    getLabelSettings({ data: {} })
+      .then((r) => {
+        if (!alive || editedRef.current) return;
+        const ov = r?.overrides || {};
+        if (ov && Object.keys(ov).length) {
+          setOverrides(ov);
+          overridesRef.current = ov;
+          saveLocal(ov);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // Flush any pending write when the provider unmounts.
@@ -77,6 +100,7 @@ export function LabelsProvider({ children }) {
         saveLocal(next);
         return next;
       });
+      editedRef.current = true;
       persist();
       return true;
     },
@@ -85,6 +109,7 @@ export function LabelsProvider({ children }) {
 
   const reset = useCallback(
     (key) => {
+      editedRef.current = true;
       setOverrides((prev) => {
         if (!prev[key]) return prev;
         const next = { ...prev };
@@ -98,6 +123,7 @@ export function LabelsProvider({ children }) {
   );
 
   const resetAll = useCallback(async () => {
+    editedRef.current = true;
     setOverrides({});
     saveLocal({});
     if (timer.current) clearTimeout(timer.current);
