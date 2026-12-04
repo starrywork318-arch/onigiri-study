@@ -43,12 +43,20 @@ export default function MaterialsPanel({ examId, onChanged }) {
   const papers = materials.filter((m) => m.kind === "past_paper");
   const failed = materials.filter((m) => m.parse_status === "failed");
   const pending = materials.filter((m) => m.parse_status === "pending");
+  const unsorted = materials.filter((m) => m.kind === "unsorted");
+
+  const hashCounts = {};
+  materials.forEach((m) => {
+    if (m.content_hash) hashCounts[m.content_hash] = (hashCounts[m.content_hash] || 0) + 1;
+  });
+  const dupHashes = new Set(Object.entries(hashCounts).filter(([, c]) => c > 1).map(([h]) => h));
 
   const summary = [];
   if (notes.length === 0) summary.push("0 notes uploaded");
   if (papers.length === 0) summary.push("0 past papers uploaded");
   if (failed.length) summary.push(`${failed.length} file${failed.length === 1 ? "" : "s"} failed to parse`);
   if (pending.length) summary.push(`${pending.length} file${pending.length === 1 ? "" : "s"} still parsing`);
+  if (unsorted.length) summary.push(`${unsorted.length} file${unsorted.length === 1 ? "" : "s"} unsorted`);
 
   const parseMaterial = async (material) => {
     try {
@@ -161,6 +169,20 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
+  const setType = async (material, kind) => {
+    setBusyId(material.id);
+    try {
+      await base44.entities.Material.update(material.id, { kind });
+      reload();
+      onChanged?.();
+      toast.success(kind === "notes" ? "Moved to Notes" : "Moved to Past papers");
+    } catch {
+      toast.error("Could not move that file.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
@@ -202,10 +224,12 @@ export default function MaterialsPanel({ examId, onChanged }) {
               files={notes}
               uploading={uploading === "notes"}
               busyId={busyId}
+              dupHashes={dupHashes}
               onUpload={uploadFiles}
               onView={view}
               onReparse={reparse}
               onRemove={remove}
+              onSetType={setType}
             />
             <MaterialSection
               kind="past_paper"
@@ -214,11 +238,28 @@ export default function MaterialsPanel({ examId, onChanged }) {
               files={papers}
               uploading={uploading === "past_paper"}
               busyId={busyId}
+              dupHashes={dupHashes}
               onUpload={uploadFiles}
               onView={view}
               onReparse={reparse}
               onRemove={remove}
+              onSetType={setType}
             />
+            {unsorted.length > 0 && (
+              <MaterialSection
+                kind="unsorted"
+                title="Unsorted"
+                icon={FileText}
+                files={unsorted}
+                busyId={busyId}
+                showUpload={false}
+                dupHashes={dupHashes}
+                onView={view}
+                onReparse={reparse}
+                onRemove={remove}
+                onSetType={setType}
+              />
+            )}
           </div>
 
           <p className="mt-6 text-[11px] leading-relaxed text-[#A9A296]">

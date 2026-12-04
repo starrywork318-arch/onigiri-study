@@ -10,13 +10,15 @@
       "type": "string",
       "enum": [
         "notes",
-        "past_paper"
+        "past_paper",
+        "unsorted"
       ],
       "enumColors": [
         "blue",
-        "purple"
+        "purple",
+        "gray"
       ],
-      "description": "Whether this file is notes or a past paper"
+      "description": "Whether this file is notes, a past paper, or not yet sorted"
     },
     "file_uri": {
       "type": "string",
