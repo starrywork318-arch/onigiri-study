@@ -10,6 +10,7 @@ import TodayRow from "@/components/today/TodayRow";
 import TodayExamFilter from "@/components/today/TodayExamFilter";
 import { Label, useLabels } from "@/lib/LabelsContext";
 import EditableText from "@/components/EditableText";
+import FocusTimer from "@/components/arcade/FocusTimer";
 
 export const Route = createFileRoute("/_authed/")({
   ssr: false,
@@ -75,6 +76,10 @@ function TodayPage() {
 
       <div className="mt-3">
         <DevTodayControl />
+      </div>
+
+      <div className="mt-5">
+        <FocusTimer variant="today" />
       </div>
 
       {plan.loadError ? (

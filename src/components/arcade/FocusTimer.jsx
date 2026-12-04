@@ -1,9 +1,46 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Play, Square, Clock, Award } from "lucide-react";
-import { endFocus, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
+import { endFocus, focusStats, FOCUS_MILESTONES, REWARD_LABEL } from "@/lib/arcade/focus-fns";
 
 const START_KEY = "onigiri-focus-start";
+
+const V = {
+  arcade: {
+    card: "rounded-2xl border border-yellow-500/30 bg-black p-5 shadow-[0_0_24px_-8px_rgba(255,212,59,0.35)]",
+    head: "text-yellow-400",
+    meta: "font-mono text-[11px] text-gray-400",
+    timer: "font-mono text-5xl font-bold tracking-tight text-yellow-300",
+    timerStyle: { textShadow: "0 0 12px rgba(255,212,59,0.45)" },
+    sub: "font-mono text-[11px] text-gray-500",
+    msOn: "border-yellow-400 bg-yellow-400/15",
+    msOnDot: "bg-yellow-400",
+    msOff: "border-white/10 bg-white/5",
+    msOffDot: "bg-gray-600",
+    msTxt: "text-gray-400",
+    stay: "bg-yellow-400 text-black",
+    stop: "border-red-500 bg-red-500/15 text-red-300",
+    reward: "border-yellow-400/50 bg-yellow-400/10 text-yellow-200",
+    note: "text-gray-500",
+  },
+  today: {
+    card: "card-craft p-5",
+    head: "text-[#2E4739]",
+    meta: "font-mono text-[11px] text-[#8A867C]",
+    timer: "font-mono text-5xl font-bold tracking-tight text-[#1E2A24]",
+    timerStyle: {},
+    sub: "font-mono text-[11px] text-[#8A867C]",
+    msOn: "border-[#2E4739] bg-[#F1EADF]",
+    msOnDot: "bg-[#2E4739]",
+    msOff: "border-[#E6DCCB] bg-[#FBF7F0]",
+    msOffDot: "bg-[#C9BFA8]",
+    msTxt: "text-[#A9A296]",
+    stay: "bg-[#2E4739] text-[#FBF7F0]",
+    stop: "border-[#9a4a36] bg-[#FBEDE6] text-[#9a4a36]",
+    reward: "border-[#C9D9CC] bg-[#F1EADF] text-[#2E4739]",
+    note: "text-[#A9A296]",
+  },
+};
 
 function fmt(ms) {
   const t = Math.max(0, Math.floor(ms / 1000));
@@ -14,12 +51,27 @@ function fmt(ms) {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-export default function FocusTimer({ stats, onSessionEnded }) {
+export default function FocusTimer({ stats: statsProp, onSessionEnded, variant = "arcade" }) {
+  const v = V[variant] || V.arcade;
   const end = useServerFn(endFocus);
+  const getStats = useServerFn(focusStats);
+  const [ownStats, setOwnStats] = useState(null);
   const [startTs, setStartTs] = useState(null);
   const [now, setNow] = useState(Date.now());
   const [ending, setEnding] = useState(false);
   const [lastReward, setLastReward] = useState(null);
+
+  const refreshOwn = useCallback(async () => {
+    try {
+      setOwnStats(await getStats({ data: {} }));
+    } catch {
+      /* ignore */
+    }
+  }, [getStats]);
+
+  useEffect(() => {
+    if (statsProp === undefined) refreshOwn();
+  }, [statsProp, refreshOwn]);
 
   useEffect(() => {
     const s = Number(localStorage.getItem(START_KEY) || 0);
@@ -30,6 +82,9 @@ export default function FocusTimer({ stats, onSessionEnded }) {
     const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, [startTs]);
+
+  const stats = statsProp !== undefined ? statsProp : ownStats || { todayMinutes: 0, bestUninterrupted: 0, unlocked: [], totalSessions: 0 };
+  const onEnd = onSessionEnded || refreshOwn;
 
   const elapsedMin = startTs ? (now - startTs) / 60000 : 0;
   const next = FOCUS_MILESTONES.find((m) => elapsedMin < m.minutes);
@@ -51,7 +106,7 @@ export default function FocusTimer({ stats, onSessionEnded }) {
     try {
       const res = await end({ data: { durationMinutes: minutes, interrupted: false } });
       setLastReward(res.reward);
-      onSessionEnded?.();
+      onEnd();
     } catch {
       /* ignore */
     }
@@ -59,23 +114,23 @@ export default function FocusTimer({ stats, onSessionEnded }) {
   };
 
   return (
-    <section className="rounded-2xl border border-yellow-500/30 bg-black p-5 shadow-[0_0_24px_-8px_rgba(255,212,59,0.35)]">
+    <section className={v.card}>
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-yellow-400">
+        <div className={`flex items-center gap-2 ${v.head}`}>
           <Clock className="h-4 w-4" strokeWidth={2} />
           <span className="font-mono text-[10px] uppercase tracking-[0.2em]">Focus Timer</span>
         </div>
-        <span className="font-mono text-[11px] text-gray-400">
+        <span className={v.meta}>
           Today {Math.round(stats?.todayMinutes || 0)} min
           {stats?.bestUninterrupted ? ` · best ${stats.bestUninterrupted}` : ""}
         </span>
       </div>
 
       <div className="my-4 text-center">
-        <p className="font-mono text-5xl font-bold tracking-tight text-yellow-300" style={{ textShadow: "0 0 12px rgba(255,212,59,0.45)" }}>
+        <p className={v.timer} style={v.timerStyle}>
           {fmt(startTs ? now - startTs : 0)}
         </p>
-        <p className="mt-1 font-mono text-[11px] text-gray-500">
+        <p className={`mt-1 ${v.sub}`}>
           {startTs
             ? next
               ? `${next.label} in ${Math.ceil(nextRemaining)} min`
@@ -90,11 +145,11 @@ export default function FocusTimer({ stats, onSessionEnded }) {
           return (
             <div
               key={m.reward}
-              className={`rounded-md border px-1 py-1.5 text-center ${on ? "border-yellow-400 bg-yellow-400/15" : "border-white/10 bg-white/5"}`}
+              className={`rounded-md border px-1 py-1.5 text-center ${on ? v.msOn : v.msOff}`}
               title={`${m.label} · ${m.minutes} min`}
             >
-              <span className={`block h-2 w-2 rounded-full ${on ? "bg-yellow-400" : "bg-gray-600"}`} />
-              <span className="mt-1 block font-mono text-[9px] text-gray-400">{m.minutes}</span>
+              <span className={`block h-2 w-2 rounded-full ${on ? v.msOnDot : v.msOffDot}`} />
+              <span className={`mt-1 block font-mono text-[9px] ${v.msTxt}`}>{m.minutes}</span>
             </div>
           );
         })}
@@ -105,7 +160,7 @@ export default function FocusTimer({ stats, onSessionEnded }) {
           <button
             type="button"
             onClick={start}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-yellow-400 px-4 py-2.5 font-mono text-[13px] font-bold uppercase tracking-wider text-black transition-transform active:scale-95"
+            className={`flex flex-1 items-center justify-center gap-2 rounded-full px-4 py-2.5 font-mono text-[13px] font-bold uppercase tracking-wider transition-transform active:scale-95 ${v.stay}`}
           >
             <Play className="h-4 w-4" strokeWidth={2.5} fill="currentColor" /> Stay Focused
           </button>
@@ -114,7 +169,7 @@ export default function FocusTimer({ stats, onSessionEnded }) {
             type="button"
             onClick={stop}
             disabled={ending}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full border border-red-500 bg-red-500/15 px-4 py-2.5 font-mono text-[13px] font-bold uppercase tracking-wider text-red-300 transition-transform active:scale-95 disabled:opacity-50"
+            className={`flex flex-1 items-center justify-center gap-2 rounded-full border px-4 py-2.5 font-mono text-[13px] font-bold uppercase tracking-wider transition-transform active:scale-95 disabled:opacity-50 ${v.stop}`}
           >
             <Square className="h-4 w-4" strokeWidth={2.5} fill="currentColor" /> Stop Focus
           </button>
@@ -122,13 +177,13 @@ export default function FocusTimer({ stats, onSessionEnded }) {
       </div>
 
       {lastReward && lastReward !== "none" && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-yellow-400/50 bg-yellow-400/10 px-3 py-2 text-yellow-200">
+        <div className={`mt-3 flex items-center gap-2 rounded-lg border px-3 py-2 ${v.reward}`}>
           <Award className="h-4 w-4" strokeWidth={2} />
           <span className="font-mono text-[11px]">Unlocked: {REWARD_LABEL[lastReward]}</span>
         </div>
       )}
       {lastReward === "none" && (
-        <p className="mt-3 text-center font-mono text-[10.5px] text-gray-500">
+        <p className={`mt-3 text-center font-mono text-[10.5px] ${v.note}`}>
           Session recorded — reach 120 min in one go to unlock a reward.
         </p>
       )}
