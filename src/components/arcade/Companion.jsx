@@ -7,6 +7,9 @@ import { quoteForDate, randomQuote } from "@/lib/arcade/quotes";
 import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 import PacMan from "@/components/arcade/PacMan";
 
+// Earth-toned palette matching the Onigiri site theme (no arcade yellow/navy).
+const DOTS = ["#2E4739", "#E2705A", "#C99A2E", "#6B8FA8"];
+
 function localToday() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -20,11 +23,12 @@ function fmt(ms) {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
-// Web prototype of the Pac-Man study companion: a compact floating-style card
-// that expands into a miniature dashboard. Reuses the same authenticated
-// backend (active focus session, today's checklist) as the website and the
-// future native macOS app — no separate data. Server-fn references are held in
-// a ref so the load/poll effects run once instead of on every render.
+// Study companion card, restyled to the Onigiri site theme (cream card, green
+// primary, serif headings, earth-toned accents). The Pac-Man mascot stays as a
+// small nod to the feature name. Logic is unchanged: the backend is the
+// authoritative source for the active session, the checklist reuses the same
+// ScheduledItem records as the planner, and same-browser cross-tab sync uses
+// a BroadcastChannel (sender never receives its own message).
 export default function Companion() {
   const fns = useRef({});
   fns.current.start = useServerFn(startFocus);
@@ -182,31 +186,30 @@ export default function Companion() {
 
   return (
     <div className="mx-auto w-full max-w-sm px-3 py-6">
-      <div
-        className="rounded-3xl border border-yellow-400/30 bg-[#0A0F1E] p-4 text-yellow-100 shadow-[0_0_30px_-10px_rgba(255,212,59,0.4)]"
-        style={{ fontFamily: "ui-monospace, 'IBM Plex Mono', monospace" }}
-      >
+      <div className="card-craft p-5">
         <div className="flex items-center gap-3">
-          <PacMan state={pmState} size={36} />
+          <PacMan state={pmState} size={30} bg="#FFFFFF" />
           <div className="flex-1">
-            <p className="text-[9px] uppercase tracking-[0.2em] text-yellow-400/70">Study Companion</p>
-            <p className="text-[16px] font-bold text-yellow-300 tabular-nums">{fmt(startTs ? now - startTs : 0)}</p>
+            <p className="label-tiny">Study Companion</p>
+            <p className="font-mono text-3xl font-bold tabular-nums text-[#1E2A24]">
+              {fmt(startTs ? now - startTs : 0)}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
             aria-label={expanded ? "Collapse" : "Expand"}
-            className="grid h-7 w-7 place-items-center rounded-full border border-yellow-400/30 text-yellow-300 transition-colors hover:bg-yellow-400/10"
+            className="grid h-7 w-7 place-items-center rounded-full border border-[#E2D8C7] text-[#5B5A54] transition-colors hover:bg-[#F1EADF] hover:text-[#2E4739]"
           >
             {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
         </div>
 
-        <div className="mt-3 flex items-center justify-between text-[10px] text-yellow-400/70">
+        <div className="mt-3 flex items-center justify-between text-[11px] text-[#8A867C]">
           <span>
             {startTs ? (next ? `${next.label} in ${Math.ceil(next.minutes - elapsedMin)}m` : "All rewards reached") : "Idle"}
           </span>
-          <span>{checklist.done}/{checklist.total} tasks</span>
+          <span className="font-mono">{checklist.done}/{checklist.total} tasks</span>
         </div>
 
         <div className="mt-2">
@@ -214,40 +217,40 @@ export default function Companion() {
             <button
               type="button"
               onClick={start}
-              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FFD43B] py-2 text-[12px] font-bold uppercase tracking-wider text-[#0A0F1E] transition-transform active:scale-95"
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#2E4739] py-2.5 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform active:scale-95"
             >
-              <Play className="h-3.5 w-3.5" fill="currentColor" /> Stay Focused
+              <Play className="h-4 w-4" strokeWidth={2.5} fill="currentColor" /> Stay Focused
             </button>
           ) : (
             <button
               type="button"
               onClick={stop}
               disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-full border border-rose-400 bg-rose-400/10 py-2 text-[12px] font-bold uppercase tracking-wider text-rose-300 transition-transform active:scale-95 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-[#9a4a36] bg-[#FBEDE6] py-2.5 text-[12.5px] font-semibold text-[#9a4a36] transition-transform active:scale-95 disabled:opacity-50"
             >
-              <Square className="h-3.5 w-3.5" fill="currentColor" /> Stop Focus
+              <Square className="h-4 w-4" strokeWidth={2.5} fill="currentColor" /> Stop Focus
             </button>
           )}
         </div>
 
         {expanded && (
-          <div className="mt-4 space-y-4">
+          <div className="mt-5 space-y-5">
             {/* Reward progress */}
             <div>
-              <p className="text-[9px] uppercase tracking-[0.18em] text-yellow-400/70">Rewards</p>
-              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                {FOCUS_MILESTONES.map((m) => {
+              <p className="label-tiny">Rewards</p>
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {FOCUS_MILESTONES.map((m, i) => {
                   const got = (stats.unlocked || []).includes(m.reward) || stats.bestUninterrupted >= m.minutes;
                   return (
                     <div
                       key={m.reward}
-                      className={`rounded border px-1 py-1 text-center ${
-                        got ? "border-yellow-400 bg-yellow-400/15" : "border-yellow-400/20 bg-white/5"
+                      className={`rounded-lg border px-1 py-1.5 text-center ${
+                        got ? "border-[#2E4739] bg-[#F1EADF]" : "border-[#E6DCCB] bg-[#FFFDF9]"
                       }`}
                       title={m.label}
                     >
-                      <span className={`block h-1.5 w-1.5 rounded-full ${got ? "bg-yellow-400" : "bg-yellow-400/30"}`} />
-                      <span className="mt-0.5 block text-[8px] text-yellow-400/70">{m.minutes}m</span>
+                      <span className="block h-2 w-2 rounded-full" style={{ background: got ? DOTS[i] : "#C9BFA8" }} />
+                      <span className="mt-1 block font-mono text-[9px] text-[#8A867C]">{m.minutes}m</span>
                     </div>
                   );
                 })}
@@ -257,36 +260,40 @@ export default function Companion() {
             {/* Today's checklist */}
             <div>
               <div className="flex items-center justify-between">
-                <p className="text-[9px] uppercase tracking-[0.18em] text-yellow-400/70">Today · {checklist.date || localToday()}</p>
-                <span className="text-[10px] text-yellow-300">{checklist.completion}%</span>
+                <p className="label-tiny">Today · {checklist.date || localToday()}</p>
+                <span className="font-mono text-[11px] text-[#5B5A54]">{checklist.completion}%</span>
               </div>
-              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                <div className="h-full bg-[#FFD43B]" style={{ width: `${checklist.completion}%` }} />
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE7D9]">
+                <div className="h-full bg-[#2E4739]" style={{ width: `${checklist.completion}%` }} />
               </div>
               {checklist.groups.length === 0 ? (
-                <p className="mt-3 text-center text-[10px] text-yellow-400/50">Nothing scheduled today. Enjoy the breather.</p>
+                <p className="mt-3 text-center text-[12px] text-[#8A867C]">Nothing scheduled today. Enjoy the breather.</p>
               ) : (
-                <div className="mt-2 space-y-2">
+                <div className="mt-3 space-y-2.5">
                   {checklist.groups.map((g) => (
-                    <div key={g.exam_id} className="rounded-lg border border-yellow-400/15 bg-white/5 p-2">
-                      <p className="truncate text-[10px] font-semibold text-yellow-200">{g.exam_name}</p>
-                      <ul className="mt-1 space-y-1">
+                    <div key={g.exam_id} className="rounded-xl border border-[#E6DCCB] bg-[#FFFDF9] p-2.5">
+                      <p className="truncate font-heading text-[12.5px] font-semibold text-[#1E2A24]">{g.exam_name}</p>
+                      <ul className="mt-1.5 space-y-1.5">
                         {g.items.map((it) => (
                           <li key={it.item_id} className="flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => toggle(it.item_id, !it.done)}
                               aria-label={it.done ? "Mark not done" : "Mark done"}
-                              className={`grid h-4 w-4 place-items-center rounded-full border ${
-                                it.done ? "border-yellow-400 bg-yellow-400 text-[#0A0F1E]" : "border-yellow-400/40 text-transparent"
+                              className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
+                                it.done
+                                  ? "border-[#2E4739] bg-[#2E4739] text-[#FBF7F0]"
+                                  : "border-[#D8CFBE] text-transparent hover:border-[#2E4739] hover:bg-[#E8F0E9] hover:text-[#2E4739]"
                               }`}
                             >
                               <Check className="h-2.5 w-2.5" strokeWidth={3} />
                             </button>
-                            <span className={`flex-1 truncate text-[10.5px] ${it.done ? "text-yellow-400/40 line-through" : "text-yellow-100"}`}>
+                            <span className={`flex-1 truncate text-[12px] ${it.done ? "text-[#A9A296] line-through" : "text-[#1E2A24]"}`}>
                               {it.title}
                             </span>
-                            {it.kind === "recheck" && !it.done && <span className="text-[8px] text-yellow-400/50">re</span>}
+                            {it.kind === "recheck" && !it.done && (
+                              <span className="shrink-0 rounded-full border border-[#E2D8C7] bg-[#FBF7F0] px-1.5 py-0.5 text-[9px] font-medium text-[#8A867C]">re</span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -298,17 +305,17 @@ export default function Companion() {
 
             {/* Daily quote */}
             {quote && (
-              <div className="rounded-lg border border-yellow-400/15 bg-white/5 p-2.5">
-                <p className="text-[10.5px] italic leading-snug text-yellow-100">&ldquo;{quote.text}&rdquo;</p>
-                <div className="mt-1 flex items-center justify-between">
-                  <span className="text-[9px] text-yellow-400/60">— {quote.author}</span>
+              <div className="rounded-xl border border-[#E6DCCB] bg-[#FBF7F0] p-3">
+                <p className="font-heading text-[13px] italic leading-snug text-[#1E2A24]">&ldquo;{quote.text}&rdquo;</p>
+                <div className="mt-1.5 flex items-center justify-between">
+                  <span className="text-[10.5px] text-[#8A867C]">— {quote.author}</span>
                   <button
                     type="button"
                     onClick={refreshQuote}
                     aria-label="New quote"
-                    className="text-yellow-400/60 transition-colors hover:text-yellow-300"
+                    className="text-[#8A867C] transition-colors hover:text-[#2E4739]"
                   >
-                    <RefreshCw className="h-3 w-3" />
+                    <RefreshCw className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
