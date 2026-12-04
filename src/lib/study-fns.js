@@ -1103,19 +1103,26 @@ const DRIVE_MAX_BYTES = 100 * 1024 * 1024;
 
 export const listDriveFiles = createServerFn({ method: "GET" })
   .middleware([requireUser])
-  .validator(z.object({ query: z.string().max(200).optional(), pageToken: z.string().max(2000).optional() }))
+  .validator(z.object({ query: z.string().max(200).optional(), parentId: z.string().max(200).optional(), pageToken: z.string().max(2000).optional() }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const { accessToken } = await base44.asServiceRole.connectors.getConnection("googledrive");
     const params = new URLSearchParams({
-      pageSize: "80",
-      orderBy: "modifiedTime desc",
+      pageSize: "100",
+      orderBy: "folder,modifiedTime desc",
       fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
-      q: "trashed=false",
     });
+    const esc = (s) => String(s).replace(/'/g, "\\'");
     if (data?.query) {
-      const q = String(data.query).slice(0, 200).replace(/'/g, "\\'");
-      params.set("q", `trashed=false and name contains '${q}'`);
+      // Global search across the whole Drive (ignores the current folder) — a
+      // matching folder can still be opened to browse its contents.
+      params.set("q", `trashed=false and name contains '${esc(data.query)}'`);
+    } else {
+      // Browse the children of a folder (My Drive root by default). Folders are
+      // returned too (mimeType application/vnd.google-apps.folder) so the picker
+      // can render them as navigable rows separate from importable documents.
+      const parent = data?.parentId || "root";
+      params.set("q", `trashed=false and '${esc(parent)}' in parents`);
     }
     if (data?.pageToken) params.set("pageToken", data.pageToken);
     const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
@@ -1130,6 +1137,7 @@ export const listDriveFiles = createServerFn({ method: "GET" })
         mimeType: f.mimeType || "",
         size: Number(f.size) || 0,
         modifiedTime: f.modifiedTime || "",
+        isFolder: f.mimeType === "application/vnd.google-apps.folder",
       })),
       nextPageToken: json.nextPageToken || null,
     };
