@@ -29,6 +29,30 @@ export function weekDays(iso) {
   return Array.from({ length: 7 }, (_, i) => toISO(start + i * 86400000));
 }
 
+// Continuous week list starting at `today` (no past dates): week 0 runs today →
+// next Sunday, then full Mon–Sun weeks until `until` is passed. Used by the
+// Season timeline so the first visible date is always today.
+export function weeksFromToday(today, until) {
+  const start = toMs(today);
+  const end = toMs(until);
+  if (start == null) return [];
+  const out = [];
+  const firstDow = (new Date(start).getUTCDay() + 6) % 7; // 0 = Monday
+  const firstLen = 7 - firstDow; // today → Sunday inclusive
+  const week0 = [];
+  for (let i = 0; i < firstLen; i++) week0.push(toISO(start + i * 86400000));
+  out.push(week0);
+  let cursor = toISO(start + firstLen * 86400000); // next Monday
+  while (toMs(cursor) <= (end == null ? start + 84 * 86400000 : end)) {
+    const week = [];
+    for (let i = 0; i < 7; i++) week.push(toISO(toMs(cursor) + i * 86400000));
+    out.push(week);
+    cursor = toISO(toMs(cursor) + 7 * 86400000);
+    if (out.length > 26) break; // safety cap (~6 months)
+  }
+  return out;
+}
+
 export function monthGrid(iso) {
   const [y, m] = String(iso).slice(0, 10).split("-").map(Number);
   const first = toISO(Date.UTC(y, m - 1, 1));
