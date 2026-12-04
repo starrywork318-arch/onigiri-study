@@ -1,0 +1,69 @@
+{
+  "name": "PlanSettings",
+  "type": "object",
+  "properties": {
+    "capacity_minutes": {
+      "type": "number",
+      "default": 180,
+      "description": "Daily study capacity in minutes"
+    },
+    "days_off": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "Weekdays that are never scheduled (0=Sun \u2026 6=Sat, JS getDay)"
+    },
+    "blackout_dates": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Specific dates (YYYY-MM-DD) that are never scheduled"
+    }
+  },
+  "required": [
+    "capacity_minutes"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -3,10 +3,11 @@ import { Check, Clock, AlertCircle } from "lucide-react";
 
 const MINS = { must: 25, optional: 15, recheck: 10, completed: 20, missed: 15 };
 
-export default function SeasonItem({ item, color, compact }) {
+export default function SeasonItem({ item, color, compact, onDone }) {
   if (!item || !item.topic) return null;
   const mins = MINS[item.kind] || 15;
   const dot = <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color || "#2E4739" }} />;
+  const canDone = onDone && ["must", "optional", "recheck"].includes(item.kind);
 
   if (compact) {
     return (
@@ -28,18 +29,30 @@ export default function SeasonItem({ item, color, compact }) {
   }
 
   return (
-    <Link
-      to="/topics/$topicId"
-      params={{ topicId: item.topic.id }}
-      className="block rounded-xl border border-[#EFE7D9] bg-white px-3 py-2.5 transition-colors hover:bg-[#F7F1E6]"
-    >
+    <div className="rounded-xl border border-[#EFE7D9] bg-white px-3 py-2.5 transition-colors hover:bg-[#F7F1E6]">
       <div className="flex items-center gap-2">
         {dot}
-        <span className="truncate text-[13px] font-medium text-[#1E2A24]">{item.topic.title}</span>
-        <span className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-[#8A867C]">
+        <Link
+          to="/topics/$topicId"
+          params={{ topicId: item.topic.id }}
+          className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#1E2A24] hover:underline"
+        >
+          {item.topic.title}
+        </Link>
+        <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#8A867C]">
           <Clock className="h-3 w-3" strokeWidth={1.8} />
           ~{mins}m
         </span>
+        {canDone && (
+          <button
+            type="button"
+            title="Mark done"
+            onClick={() => onDone(item.item_id)}
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#E8F0E9] text-[#2E4739] transition-colors hover:bg-[#DCE8DE]"
+          >
+            <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
+          </button>
+        )}
       </div>
       <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#8A867C]">
         <span className="truncate">{item.heading || "Ungrouped"}</span>
@@ -58,6 +71,6 @@ export default function SeasonItem({ item, color, compact }) {
           <AlertCircle className="h-3 w-3" strokeWidth={2.2} /> missed
         </span>
       )}
-    </Link>
+    </div>
   );
 }

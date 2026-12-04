@@ -2,7 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
-import { applyRecheck, dropLevel } from "@/lib/scheduler";
+import { applyRecheck, dropLevel, buildSchedule, daysUntil, todayISO } from "@/lib/scheduler";
+import { computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -786,4 +787,231 @@ export const deletePastPaper = createServerFn({ method: "POST" })
     await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
     await recalcFrequencies(base44, data.examId);
     return { ok: true };
+  });
+
+// --- Missed-day rebalancing -------------------------------------------------
+// Persists the plan as ScheduledItems, tracks completion, and re-places missed
+// + future items across available days. Only placement changes — never FSRS
+// stability/difficulty or familiarity.
+
+function addDays(iso, n) {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+async function getSettingsRecord(base44) {
+  const list = asList(await base44.entities.PlanSettings.list({ limit: 1 }));
+  return list[0] || { capacity_minutes: 180, days_off: [], blackout_dates: [] };
+}
+
+function itemsFromSchedule(examId, sched) {
+  const out = [];
+  sched.forEach((day) => {
+    day.must.forEach((it) => out.push({ exam_id: examId, topic_id: it.topic.id, date: day.date, kind: "must", status: "pending", priority: it.priority }));
+    day.optional.forEach((it) => out.push({ exam_id: examId, topic_id: it.topic.id, date: day.date, kind: "optional", status: "pending", priority: it.priority }));
+  });
+  return out;
+}
+
+export const ensurePlan = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const exam = await base44.entities.Exam.get(data.examId);
+    const topics = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
+    const studyable = topics.filter((t) => !t.is_heading);
+    const existing = asList(await base44.entities.ScheduledItem.filter({ exam_id: data.examId }));
+    const seen = new Set(existing.map((i) => `${i.topic_id}|${i.date}`));
+    if (existing.length === 0) {
+      const items = itemsFromSchedule(data.examId, buildSchedule(studyable, exam.exam_date, todayISO())).filter((it) => {
+        const k = `${it.topic_id}|${it.date}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+      if (items.length) await base44.entities.ScheduledItem.bulkCreate(items);
+      return { generated: items.length };
+    }
+    const planned = new Set(existing.map((i) => i.topic_id));
+    const newTopics = studyable.filter((t) => !planned.has(t.id));
+    if (!newTopics.length) return { generated: 0 };
+    const items = itemsFromSchedule(data.examId, buildSchedule(newTopics, exam.exam_date, todayISO())).filter((it) => {
+      const k = `${it.topic_id}|${it.date}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    if (items.length) await base44.entities.ScheduledItem.bulkCreate(items);
+    return { generated: items.length };
+  });
+
+export const markItemDone = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ itemId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    await base44.entities.ScheduledItem.update(data.itemId, { status: "done", completed_at: new Date().toISOString() });
+    return { ok: true };
+  });
+
+export const markRangeMissed = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examId: z.string().min(1), dates: z.array(z.string()).max(60) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const items = asList(await base44.entities.ScheduledItem.filter({ exam_id: data.examId, status: "pending" }));
+    const set = new Set(data.dates);
+    const ids = items.filter((it) => set.has(it.date)).map((i) => i.id);
+    if (ids.length) await base44.entities.ScheduledItem.updateMany({ id: { $in: ids } }, { $set: { status: "missed" } });
+    return { marked: ids.length };
+  });
+
+export const syncMissed = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const today = todayISO();
+    const items = asList(await base44.entities.ScheduledItem.filter({ exam_id: data.examId, status: "pending" }));
+    const ids = items.filter((it) => String(it.date).slice(0, 10) < today).map((i) => i.id);
+    if (ids.length) await base44.entities.ScheduledItem.updateMany({ id: { $in: ids } }, { $set: { status: "missed" } });
+    return { marked: ids.length };
+  });
+
+export const rebalancePreview = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examIds: z.array(z.string().min(1)).min(1).max(20), trigger: z.string().max(40).optional() }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const today = todayISO();
+    const settings = await getSettingsRecord(base44);
+    const exams = [];
+    for (const id of data.examIds) {
+      const e = await base44.entities.Exam.get(id).catch(() => null);
+      if (e) exams.push(e);
+    }
+    const items = [];
+    for (const exam of exams) {
+      const topics = asList(await base44.entities.Topic.filter({ exam_id: exam.id }));
+      const topicById = new Map(topics.map((t) => [t.id, t]));
+      asList(await base44.entities.ScheduledItem.filter({ exam_id: exam.id })).forEach((it) =>
+        items.push({ ...it, topic: topicById.get(it.topic_id) })
+      );
+    }
+    const { placement, unplaced } = computeRebalance(items, exams, settings, today);
+    const before = items
+      .filter((it) => it.status !== "done")
+      .map((it) => ({ item_id: it.id, date: it.date, kind: it.kind, title: it.topic?.title || "" }));
+    const after = before.map((b) => ({ ...b, date: placement.get(b.item_id) || b.date }));
+    const moved = after.filter((a, i) => a.date !== before[i].date);
+    const movedFar = moved
+      .map((m) => {
+        const b = before.find((x) => x.item_id === m.item_id);
+        return b ? { title: m.title, from: b.date, to: m.date, delta: Math.abs(daysUntil(b.date, m.date)) } : null;
+      })
+      .filter((x) => x && x.delta > 3);
+    const days14 = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+    const load = (list) => {
+      const m = new Map();
+      list.forEach((x) => m.set(x.date, (m.get(x.date) || 0) + MINUTES[x.kind]));
+      return days14.map((d) => ({ date: d, minutes: m.get(d) || 0 }));
+    };
+    const change = await base44.entities.PlanChange.create({
+      trigger: data.trigger || "manual",
+      exam_ids: data.examIds,
+      items_moved: moved.length,
+      before,
+      after,
+      status: "applied",
+    });
+    return {
+      changeId: change.id,
+      items_moved: moved.length,
+      movedFar,
+      beforeLoad: load(before),
+      afterLoad: load(after),
+      unplaced: unplaced.length,
+      overload: computeOverload(exams, items, settings, today),
+    };
+  });
+
+export const applyRebalance = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ changeId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const change = await base44.entities.PlanChange.get(data.changeId);
+    const after = Array.isArray(change.after) ? change.after : [];
+    if (after.length) await base44.entities.ScheduledItem.bulkUpdate(after.map((a) => ({ id: a.item_id, date: a.date })));
+    return { applied: after.length };
+  });
+
+export const undoRebalance = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ changeId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const change = await base44.entities.PlanChange.get(data.changeId);
+    const before = Array.isArray(change.before) ? change.before : [];
+    if (before.length) await base44.entities.ScheduledItem.bulkUpdate(before.map((b) => ({ id: b.item_id, date: b.date })));
+    await base44.entities.PlanChange.update(data.changeId, { status: "undone" });
+    return { undone: before.length };
+  });
+
+export const cancelRebalance = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ changeId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    await base44.entities.PlanChange.delete(data.changeId).catch(() => {});
+    return { ok: true };
+  });
+
+export const getPlanSettings = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .handler(async ({ context }) => {
+    return await getSettingsRecord(context.getBase44());
+  });
+
+export const savePlanSettings = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(
+    z.object({
+      capacity_minutes: z.number().min(15).max(720),
+      days_off: z.array(z.number().min(0).max(6)).optional(),
+      blackout_dates: z.array(z.string().max(10)).max(60).optional(),
+    })
+  )
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const existing = await getSettingsRecord(base44);
+    if (existing.id) {
+      await base44.entities.PlanSettings.update(existing.id, data);
+      return existing.id;
+    }
+    return (await base44.entities.PlanSettings.create(data)).id;
+  });
+
+export const getOverloadState = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examIds: z.array(z.string().min(1)).min(1).max(20) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const today = todayISO();
+    const settings = await getSettingsRecord(base44);
+    const exams = [];
+    for (const id of data.examIds) {
+      const e = await base44.entities.Exam.get(id).catch(() => null);
+      if (e) exams.push(e);
+    }
+    const items = [];
+    for (const exam of exams) {
+      const topics = asList(await base44.entities.Topic.filter({ exam_id: exam.id }));
+      const topicById = new Map(topics.map((t) => [t.id, t]));
+      asList(await base44.entities.ScheduledItem.filter({ exam_id: exam.id })).forEach((it) =>
+        items.push({ ...it, topic: topicById.get(it.topic_id) })
+      );
+    }
+    return computeOverload(exams, items, settings, today);
   });

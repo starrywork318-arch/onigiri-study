@@ -1,7 +1,7 @@
 import SeasonItem from "@/components/season/SeasonItem";
 import { formatLongDate } from "@/lib/scheduler";
 
-export default function DayView({ date, day, colors }) {
+export default function DayView({ date, day, colors, onMarkDone }) {
   const items = day || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
   const colorFor = (exam) => (exam ? colors?.get(exam.id) || "#2E4739" : "#2E4739");
 
@@ -45,7 +45,12 @@ export default function DayView({ date, day, colors }) {
               </p>
               <div className="space-y-2">
                 {s.items.map((item, i) => (
-                  <SeasonItem key={`${item.topic.id}-${i}`} item={item} color={colorFor(item.exam)} />
+                  <SeasonItem
+                    key={`${item.topic?.id || item.item_id}-${i}`}
+                    item={item}
+                    color={colorFor(item.exam)}
+                    onDone={onMarkDone}
+                  />
                 ))}
               </div>
             </div>

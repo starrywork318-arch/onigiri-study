@@ -149,3 +149,43 @@ export function buildSeasonCalendar(exams = [], allTopics = [], attempts = [], s
 
   return { days, colors, exams: upcoming };
 }
+
+// Build the calendar day map from persisted ScheduledItems. Must/optional come
+// from pending items; completed/missed from item status; re-verify from each
+// topic's recheck_at; papers from exam dates. Only placement is stored here —
+// no FSRS or familiarity is changed.
+export function buildCalendarFromItems(items = [], exams = [], topics = [], today = todayISO()) {
+  const colors = examColors(exams);
+  const headingsById = new Map(topics.filter((t) => t.is_heading).map((t) => [t.id, t.title]));
+  const topicById = new Map(topics.map((t) => [t.id, t]));
+  const examById = new Map(exams.map((e) => [e.id, e]));
+  const days = new Map();
+  const ensure = (date) => {
+    if (!days.has(date)) days.set(date, { date, must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] });
+    return days.get(date);
+  };
+  const stamp = (it, kind) => {
+    const topic = topicById.get(it.topic_id);
+    const exam = examById.get(it.exam_id);
+    return { item_id: it.id, topic, exam, kind, heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
+  };
+  for (const it of items) {
+    const kind = it.status === "done" ? "completed" : it.status === "missed" ? "missed" : it.kind;
+    const entry = ensure(String(it.date).slice(0, 10));
+    if (kind === "completed") entry.completed.push(stamp(it, "completed"));
+    else if (kind === "missed") entry.missed.push(stamp(it, "missed"));
+    else if (kind === "must") entry.must.push(stamp(it, "must"));
+    else if (kind === "optional") entry.optional.push(stamp(it, "optional"));
+  }
+  for (const t of topics) {
+    if (t.is_heading || !t.verification_method || t.verification_method === "none" || !t.recheck_at) continue;
+    const exam = examById.get(t.exam_id);
+    const d = String(t.recheck_at).slice(0, 10);
+    const target = daysUntil(d, today) <= 0 ? today : d;
+    ensure(target).recheck.push({ topic: t, exam, kind: "recheck", heading: headingsById.get(t.parent_id) || "" });
+  }
+  for (const exam of exams) {
+    if (exam.exam_date) ensure(exam.exam_date).papers.push(exam);
+  }
+  return { days, colors };
+}

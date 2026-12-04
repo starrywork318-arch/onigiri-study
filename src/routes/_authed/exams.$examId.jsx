@@ -5,6 +5,7 @@ import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { buildSchedule, daysUntil, formatLongDate } from "@/lib/scheduler";
 import MaterialsPanel from "@/components/MaterialsPanel";
+import ExamOverloadCard from "@/components/season/ExamOverloadCard";
 import ScheduleStrip from "@/components/ScheduleStrip";
 import TopicTable from "@/components/TopicTable";
 import { toast } from "sonner";
@@ -186,6 +187,10 @@ function ExamPage() {
 
       <div className="mt-7">
         <MaterialsPanel examId={examId} onChanged={load} subtopicCount={leaves.length} />
+      </div>
+
+      <div className="mt-5">
+        <ExamOverloadCard examId={examId} />
       </div>
 
       <section className="mt-7">

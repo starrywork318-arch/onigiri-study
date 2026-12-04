@@ -1,0 +1,93 @@
+{
+  "name": "PlanChange",
+  "type": "object",
+  "properties": {
+    "trigger": {
+      "type": "string",
+      "description": "What caused the rebalance, e.g. auto-banner or manual"
+    },
+    "exam_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Exams included in the rebalance"
+    },
+    "items_moved": {
+      "type": "number",
+      "description": "How many items changed day"
+    },
+    "before": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Snapshot of item dates before the rebalance: [{item_id, date}]"
+    },
+    "after": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "Snapshot of item dates after the rebalance: [{item_id, date}]"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "undone"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "applied",
+      "description": "Whether the rebalance is currently applied or has been undone"
+    }
+  },
+  "required": [
+    "trigger",
+    "items_moved"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

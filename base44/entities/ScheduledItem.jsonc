@@ -1,0 +1,104 @@
+{
+  "name": "ScheduledItem",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this item belongs to"
+    },
+    "topic_id": {
+      "type": "string",
+      "description": "Subtopic this item schedules"
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "The day this item is placed on (YYYY-MM-DD)"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "must",
+        "optional",
+        "recheck"
+      ],
+      "enumColors": [
+        "green",
+        "blue",
+        "yellow"
+      ],
+      "description": "Must-study, optional, or re-verification"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "done",
+        "missed"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "pending",
+      "description": "Pending until done; missed if it passed its day undone"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the student marked it done"
+    },
+    "priority": {
+      "type": "number",
+      "description": "Placement priority used by the rebalance engine"
+    }
+  },
+  "required": [
+    "exam_id",
+    "topic_id",
+    "date",
+    "kind"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
