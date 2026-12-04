@@ -4,7 +4,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { buildSchedule, daysUntil, formatLongDate } from "@/lib/scheduler";
-import UploadMaterials from "@/components/UploadMaterials";
+import MaterialsPanel from "@/components/MaterialsPanel";
 import ScheduleStrip from "@/components/ScheduleStrip";
 import TopicTable from "@/components/TopicTable";
 import { toast } from "sonner";
@@ -115,7 +115,7 @@ function ExamPage() {
       </div>
 
       <div className="mt-7">
-        <UploadMaterials examId={examId} onDone={load} />
+        <MaterialsPanel examId={examId} onChanged={load} />
       </div>
 
       <section className="mt-7">

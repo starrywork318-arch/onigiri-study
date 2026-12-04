@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useState } from "react";
+import { FileText, FolderOpen, ScrollText } from "lucide-react";
+import { base44 } from "@/api/base44Client";
+import { asList } from "@/lib/list";
+import { compressImage } from "@/lib/compress";
+import { analyseMaterials } from "@/lib/study-fns";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import MaterialSection from "@/components/MaterialSection";
+import { toast } from "sonner";
+
+async function sha256(file) {
+  const buffer = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export default function MaterialsPanel({ examId, onChanged }) {
+  const [open, setOpen] = useState(false);
+  const [materials, setMaterials] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(null); // "notes" | "past_paper"
+  const [busyId, setBusyId] = useState(null);
+
+  const reload = useCallback(async () => {
+    if (!examId) return;
+    setLoading(true);
+    try {
+      const list = asList(await base44.entities.Material.filter({ exam_id: examId }));
+      list.sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")));
+      setMaterials(list);
+    } catch {
+      setMaterials([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [examId]);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
+
+  const notes = materials.filter((m) => m.kind === "notes");
+  const papers = materials.filter((m) => m.kind === "past_paper");
+  const failed = materials.filter((m) => m.parse_status === "failed");
+  const pending = materials.filter((m) => m.parse_status === "pending");
+
+  const summary = [];
+  if (notes.length === 0) summary.push("0 notes uploaded");
+  if (papers.length === 0) summary.push("0 past papers uploaded");
+  if (failed.length) summary.push(`${failed.length} file${failed.length === 1 ? "" : "s"} failed to parse`);
+  if (pending.length) summary.push(`${pending.length} file${pending.length === 1 ? "" : "s"} still parsing`);
+
+  const parseMaterial = async (material) => {
+    try {
+      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind } });
+      await base44.entities.Material.update(material.id, {
+        parse_status: "parsed",
+        parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
+      });
+    } catch {
+      await base44.entities.Material.update(material.id, {
+        parse_status: "failed",
+        parse_note: "Could not read this file.",
+      });
+    } finally {
+      reload();
+      onChanged?.();
+    }
+  };
+
+  const uploadFiles = async (kind, fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    setUploading(kind);
+    const skipped = [];
+    let stored = 0;
+    const seen = new Set();
+    try {
+      for (const file of files) {
+        const prepared = await compressImage(file);
+        const hash = await sha256(prepared);
+        const dup = asList(await base44.entities.Material.filter({ exam_id: examId, content_hash: hash }));
+        if (dup.length || seen.has(hash)) {
+          skipped.push(file.name);
+          continue;
+        }
+        const { file_uri } = await base44.integrations.Core.UploadPrivateFile({ file: prepared });
+        const material = await base44.entities.Material.create({
+          exam_id: examId,
+          kind,
+          file_uri,
+          file_name: file.name,
+          file_type: prepared.type || file.type || "",
+          size: prepared.size,
+          content_hash: hash,
+          parse_status: "pending",
+        });
+        stored += 1;
+        seen.add(hash);
+        reload();
+        parseMaterial(material); // parse in the background; don't block the upload loop
+      }
+      if (stored || skipped.length) {
+        const parts = [];
+        if (stored) parts.push(`${stored} file${stored === 1 ? "" : "s"} added`);
+        if (skipped.length) parts.push(`${skipped.length} duplicate${skipped.length === 1 ? "" : "s"} skipped`);
+        toast.success(parts.join(" · "), {
+          description: skipped.length ? `${skipped.join(", ")} (already uploaded)` : undefined,
+        });
+      }
+    } catch {
+      toast.error("Upload did not complete. Try again.");
+    } finally {
+      setUploading(null);
+    }
+  };
+
+  const reparse = async (material) => {
+    setBusyId(material.id);
+    await base44.entities.Material.update(material.id, { parse_status: "pending", parse_note: "" });
+    reload();
+    try {
+      const result = await analyseMaterials({ data: { examId, fileUri: material.file_uri, kind: material.kind } });
+      await base44.entities.Material.update(material.id, {
+        parse_status: "parsed",
+        parse_note: `${result.added || 0} new, ${result.updated || 0} refreshed`,
+      });
+      reload();
+      onChanged?.();
+      toast.success("Re-parsed.");
+    } catch {
+      await base44.entities.Material.update(material.id, { parse_status: "failed", parse_note: "Could not read this file." });
+      reload();
+      toast.error("Could not parse that file.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const view = async (material) => {
+    try {
+      const { signed_url } = await base44.integrations.Core.CreateFileSignedUrl({ file_uri: material.file_uri, expires_in: 600 });
+      window.open(signed_url, "_blank");
+    } catch {
+      toast.error("Could not open that file.");
+    }
+  };
+
+  const remove = async (material) => {
+    if (!window.confirm(`Delete “${material.file_name}”?`)) return;
+    setBusyId(material.id);
+    try {
+      await base44.entities.Material.delete(material.id);
+      reload();
+      onChanged?.();
+      toast.success("File removed.");
+    } catch {
+      toast.error("Could not remove that file.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 rounded-full bg-[#2E4739] px-4 py-2.5 text-[12.5px] font-semibold text-[#FBF7F0] transition-transform hover:-translate-y-0.5"
+        >
+          <FolderOpen className="h-4 w-4" strokeWidth={1.9} />
+          Review materials
+          {materials.length > 0 && (
+            <span className="ml-1 rounded-full bg-[#FBF7F0]/20 px-1.5 py-0.5 font-mono text-[10px]">{materials.length}</span>
+          )}
+        </button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
+        <SheetHeader>
+          <SheetTitle>Materials</SheetTitle>
+        </SheetHeader>
+
+        <div className="px-5 pb-8">
+          {loading && <p className="text-[12px] text-[#8A867C]">Loading files…</p>}
+
+          {!loading && summary.length > 0 && (
+            <div className="mb-4 rounded-2xl border border-[#EFE7D9] bg-[#FFFDF9] px-4 py-3">
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">Summary</p>
+              <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#6B6A60]">
+                {summary.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="space-y-6">
+            <MaterialSection
+              kind="notes"
+              title="Notes"
+              icon={FileText}
+              files={notes}
+              uploading={uploading === "notes"}
+              busyId={busyId}
+              onUpload={uploadFiles}
+              onView={view}
+              onReparse={reparse}
+              onRemove={remove}
+            />
+            <MaterialSection
+              kind="past_paper"
+              title="Past papers"
+              icon={ScrollText}
+              files={papers}
+              uploading={uploading === "past_paper"}
+              busyId={busyId}
+              onUpload={uploadFiles}
+              onView={view}
+              onReparse={reparse}
+              onRemove={remove}
+            />
+          </div>
+
+          <p className="mt-6 text-[11px] leading-relaxed text-[#A9A296]">
+            Files are stored privately. Duplicates are detected by content hash and skipped, never re-stored.
+          </p>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

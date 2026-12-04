@@ -1,0 +1,108 @@
+{
+  "name": "Material",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this material belongs to"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "notes",
+        "past_paper"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "description": "Whether this file is notes or a past paper"
+    },
+    "file_uri": {
+      "type": "string",
+      "description": "Private storage uri of the uploaded file"
+    },
+    "file_name": {
+      "type": "string",
+      "description": "Original filename"
+    },
+    "file_type": {
+      "type": "string",
+      "description": "MIME type of the file"
+    },
+    "size": {
+      "type": "number",
+      "description": "File size in bytes"
+    },
+    "content_hash": {
+      "type": "string",
+      "description": "SHA-256 hash of the file content, for duplicate detection"
+    },
+    "parse_status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "parsed",
+        "failed"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "pending",
+      "description": "Whether the file has been parsed into topics"
+    },
+    "parse_note": {
+      "type": "string",
+      "description": "Outcome of the last parse, e.g. topics added or an error"
+    }
+  },
+  "required": [
+    "exam_id",
+    "kind",
+    "file_uri",
+    "file_name"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
