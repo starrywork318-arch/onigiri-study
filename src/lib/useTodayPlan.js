@@ -8,10 +8,9 @@ import { countMissed, missedItems } from "@/lib/missed";
 import {
   applyRebalance,
   cancelRebalance,
-  ensurePlan,
+  ensureSeasonPlan,
   markItemDone,
   rebalancePreview,
-  syncMissed,
   undoRebalance,
 } from "@/lib/study-fns";
 import { toast } from "sonner";
@@ -61,8 +60,8 @@ export function useTodayPlan() {
           const needSync = ex.filter((e) =>
             initial.some((it) => it.exam_id === e.id && it.status === "pending" && String(it.date).slice(0, 10) < real)
           );
-          await Promise.all(needPlan.map((e) => ensurePlan({ data: { examId: e.id } }).catch(() => null)));
-          await Promise.all(needSync.map((e) => syncMissed({ data: { examId: e.id } }).catch(() => null)));
+          const needIds = [...new Set([...needPlan.map((e) => e.id), ...needSync.map((e) => e.id)])];
+          if (needIds.length) await ensureSeasonPlan({ data: { examIds: needIds } }).catch(() => null);
           if (!alive) return;
           await reloadItems();
         })();

@@ -879,6 +879,55 @@ export const syncMissed = createServerFn({ method: "POST" })
     return { marked: ids.length };
   });
 
+// Batched ensure + missed-sync for a whole exam season in one call: 3 list
+// calls + at most one bulkCreate and one updateMany, instead of 2 filter calls
+// per exam. Same result as ensurePlan + syncMissed run per exam.
+export const ensureSeasonPlan = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ examIds: z.array(z.string().min(1)).min(1).max(50) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const today = todayISO();
+    const exams = asList(await base44.entities.Exam.filter({ id: { $in: data.examIds } }));
+    const topics = asList(await base44.entities.Topic.filter({ exam_id: { $in: data.examIds } }));
+    const items = asList(await base44.entities.ScheduledItem.filter({ exam_id: { $in: data.examIds } }));
+    const examById = new Map(exams.map((e) => [e.id, e]));
+    const itemsByExam = new Map();
+    for (const it of items) {
+      if (!itemsByExam.has(it.exam_id)) itemsByExam.set(it.exam_id, []);
+      itemsByExam.get(it.exam_id).push(it);
+    }
+    const newItems = [];
+    const missedIds = [];
+    for (const id of data.examIds) {
+      const exam = examById.get(id);
+      if (!exam) continue;
+      const studyable = topics.filter((t) => t.exam_id === id && !t.is_heading);
+      const existing = itemsByExam.get(id) || [];
+      const seen = new Set(existing.map((i) => `${i.topic_id}|${i.date}`));
+      for (const it of existing) {
+        if (it.status === "pending" && String(it.date).slice(0, 10) < today) missedIds.push(it.id);
+      }
+      const build = (src) => {
+        for (const it of itemsFromSchedule(id, buildSchedule(src, exam.exam_date, today))) {
+          const k = `${it.topic_id}|${it.date}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          newItems.push(it);
+        }
+      };
+      if (existing.length === 0) build(studyable);
+      else {
+        const planned = new Set(existing.map((i) => i.topic_id));
+        const newTopics = studyable.filter((t) => !planned.has(t.id));
+        if (newTopics.length) build(newTopics);
+      }
+    }
+    if (newItems.length) await base44.entities.ScheduledItem.bulkCreate(newItems);
+    if (missedIds.length) await base44.entities.ScheduledItem.updateMany({ id: { $in: missedIds } }, { $set: { status: "missed" } });
+    return { generated: newItems.length, marked: missedIds.length };
+  });
+
 export const rebalancePreview = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .validator(z.object({ examIds: z.array(z.string().min(1)).min(1).max(20), trigger: z.string().max(40).optional() }))
@@ -1000,18 +1049,10 @@ export const getOverloadState = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     const today = todayISO();
     const settings = await getSettingsRecord(base44);
-    const exams = [];
-    for (const id of data.examIds) {
-      const e = await base44.entities.Exam.get(id).catch(() => null);
-      if (e) exams.push(e);
-    }
-    const items = [];
-    for (const exam of exams) {
-      const topics = asList(await base44.entities.Topic.filter({ exam_id: exam.id }));
-      const topicById = new Map(topics.map((t) => [t.id, t]));
-      asList(await base44.entities.ScheduledItem.filter({ exam_id: exam.id })).forEach((it) =>
-        items.push({ ...it, topic: topicById.get(it.topic_id) })
-      );
-    }
-    return computeOverload(exams, items, settings, today);
+    const exams = asList(await base44.entities.Exam.filter({ id: { $in: data.examIds } }));
+    const topics = asList(await base44.entities.Topic.filter({ exam_id: { $in: data.examIds } }));
+    const items = asList(await base44.entities.ScheduledItem.filter({ exam_id: { $in: data.examIds } }));
+    const topicById = new Map(topics.map((t) => [t.id, t]));
+    const itemsWithTopic = items.map((it) => ({ ...it, topic: topicById.get(it.topic_id) }));
+    return computeOverload(exams, itemsWithTopic, settings, today);
   });

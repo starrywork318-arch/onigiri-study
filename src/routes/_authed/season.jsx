@@ -16,14 +16,13 @@ import {
 import {
   applyRebalance,
   cancelRebalance,
-  ensurePlan,
+  ensureSeasonPlan,
   getOverloadState,
   getPlanSettings,
   markItemDone,
   markRangeMissed,
   rebalancePreview,
   savePlanSettings,
-  syncMissed,
   undoRebalance,
 } from "@/lib/study-fns";
 import SeasonToolbar from "@/components/season/SeasonToolbar";
@@ -122,8 +121,7 @@ function SeasonPage() {
         setLoading(false);
         // generate/sync the persisted plan in the background, then refresh
         (async () => {
-          await Promise.all(exams0.map((e) => ensurePlan({ data: { examId: e.id } }).catch(() => null)));
-          await Promise.all(exams0.map((e) => syncMissed({ data: { examId: e.id } }).catch(() => null)));
+          await ensureSeasonPlan({ data: { examIds: exams0.map((e) => e.id) } }).catch(() => null);
           if (!alive) return;
           await reloadItems();
           await refreshOverload(exams0.map((e) => e.id));
