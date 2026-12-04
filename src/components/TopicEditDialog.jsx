@@ -3,18 +3,20 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Button } from "@/components/ui/button";
 import { base44 } from "@/api/base44Client";
 import { toast } from "sonner";
+import { useLabels } from "@/lib/LabelsContext";
 
 const FAMILIARITY_OPTIONS = [
-  ["never", "Never heard of it"],
-  ["skimmed", "Skimmed only"],
-  ["recall", "Can recall it"],
-  ["teach", "Can teach it"],
+  ["never", "fam.never"],
+  ["skimmed", "fam.skimmed"],
+  ["recall", "fam.recall"],
+  ["teach", "fam.teach"],
 ];
 
 const fieldClass =
   "mt-1 w-full rounded-xl border border-[#E2D8C7] bg-white px-3 py-2 text-[12.5px] outline-none focus:border-[#2E4739]";
 
 export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
+  const { t } = useLabels();
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
 
@@ -101,8 +103,8 @@ export default function TopicEditDialog({ topic, open, onClose, onSaved }) {
             <label className="block text-[11px] font-medium text-[#6B6A60]">
               Familiarity
               <select value={form.familiarity} onChange={set("familiarity")} className={fieldClass}>
-                {FAMILIARITY_OPTIONS.map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
+                {FAMILIARITY_OPTIONS.map(([value, key]) => (
+                  <option key={value} value={value}>{t(key)}</option>
                 ))}
               </select>
             </label>

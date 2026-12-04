@@ -7,15 +7,16 @@ import FamiliarityBadge from "@/components/FamiliarityBadge";
 import TeachPanel from "@/components/TeachPanel";
 import RecallPanel from "@/components/RecallPanel";
 import SkimPanel from "@/components/SkimPanel";
+import { Label } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/topics/$topicId")({
   component: TopicPage,
 });
 
 const TABS = [
-  { id: "teach", label: "Teach it" },
-  { id: "recall", label: "40 questions" },
-  { id: "skim", label: "Last revised" },
+  { id: "teach", key: "method.teach" },
+  { id: "recall", key: "method.recall" },
+  { id: "skim", key: "method.skim" },
 ];
 
 function TopicPage() {
@@ -117,7 +118,7 @@ function TopicPage() {
               tab === item.id ? "bg-[#2E4739] text-[#FBF7F0]" : "text-[#6B6A60] hover:bg-[#F7F1E6]"
             }`}
           >
-            {item.label}
+            <Label k={item.key} className="max-w-[140px]" />
           </button>
         ))}
       </div>

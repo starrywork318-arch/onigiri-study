@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Check, Clock, AlertCircle } from "lucide-react";
+import { Label } from "@/lib/LabelsContext";
 
 const MINS = { must: 25, optional: 15, recheck: 10, completed: 20, missed: 15 };
 
@@ -71,12 +72,12 @@ export default function SeasonItem({ item, color, compact, onDone }) {
       </div>
       {item.kind === "completed" && (
         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-medium text-emerald-700">
-          <Check className="h-3 w-3" strokeWidth={2.2} /> done
+          <Check className="h-3 w-3" strokeWidth={2.2} /> <Label k="section.completed" className="max-w-[120px]" />
         </span>
       )}
       {item.kind === "missed" && (
         <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[9.5px] font-medium text-rose-700">
-          <AlertCircle className="h-3 w-3" strokeWidth={2.2} /> missed
+          <AlertCircle className="h-3 w-3" strokeWidth={2.2} /> <Label k="section.missed" className="max-w-[120px]" />
         </span>
       )}
     </div>

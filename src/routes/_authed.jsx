@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AuthGateError, requireSignedIn } from "@/components/auth/AuthGate";
 import Layout from "@/components/Layout";
+import { LabelsProvider } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed")({
   ssr: false,
@@ -11,8 +12,10 @@ export const Route = createFileRoute("/_authed")({
 
 function AuthedLayout() {
   return (
-    <Layout>
-      <Outlet />
-    </Layout>
+    <LabelsProvider>
+      <Layout>
+        <Outlet />
+      </Layout>
+    </LabelsProvider>
   );
 }

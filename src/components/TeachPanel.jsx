@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Loader2, Send, Sparkles } from "lucide-react";
 import { teachTurn, evaluateTeach } from "@/lib/study-fns";
+import { useLabels } from "@/lib/LabelsContext";
 import { toast } from "sonner";
 
 export default function TeachPanel({ topic, onVerified }) {
+  const { t } = useLabels();
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -61,7 +63,7 @@ export default function TeachPanel({ topic, onVerified }) {
         <h3 className="mt-1 font-heading text-[17px] font-semibold text-[#1E2A24]">Teach it to an AI learner</h3>
         <p className="mt-1 text-[12px] leading-relaxed text-[#6B6A60]">
           Explain the topic to someone who has never studied it. They will ask questions. When your explanation
-          holds up, the topic is verified as “can teach it”.
+          holds up, the topic is verified as “{t("fam.teach")}”.
         </p>
       </div>
 

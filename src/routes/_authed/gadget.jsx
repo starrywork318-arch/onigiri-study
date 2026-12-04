@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertCircle, ArrowRight, MonitorSmartphone } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
+import { Label } from "@/lib/LabelsContext";
 import DayView from "@/components/season/DayView";
 import ExamFilter from "@/components/ExamFilter";
 
@@ -19,11 +20,15 @@ function GadgetPage() {
     <div className="mx-auto w-full max-w-xl px-5 py-10">
       <div className="flex items-center gap-2">
         <MonitorSmartphone className="h-4 w-4 text-[#8A867C]" strokeWidth={1.8} />
-        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#8A867C]">Daily gadget</p>
+        <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#8A867C]">
+          <Label k="gadget.eyebrow" />
+        </p>
       </div>
-      <h1 className="mt-2 font-heading text-[28px] font-semibold leading-tight text-[#1E2A24]">
-        Keep today’s block in sight
-      </h1>
+      <Label
+        as="h1"
+        k="gadget.title"
+        className="mt-2 font-heading text-[28px] font-semibold leading-tight text-[#1E2A24]"
+      />
       <p className="mt-2 text-[12.5px] leading-relaxed text-[#6B6A60]">
         One combined day across every upcoming paper — open this in a narrow window beside your notes.
       </p>

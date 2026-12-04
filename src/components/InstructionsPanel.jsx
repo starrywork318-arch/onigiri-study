@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { BookOpen, ChevronDown } from "lucide-react";
+import { Label, useLabels } from "@/lib/LabelsContext";
 
 const STEPS = [
   "Upload your core notes here first. These define your topics.",
   "Add more sources later. The AI only suggests topics missing from your first upload.",
   "Review suggestions and decide to add or reject.",
-  "Past papers go in the Past papers section. They count how often topics appear, and they never add topics.",
 ];
 
 export default function InstructionsPanel({ examId, statusLine }) {
@@ -14,6 +14,11 @@ export default function InstructionsPanel({ examId, statusLine }) {
     const v = window.localStorage.getItem(`examplanner.instr.${examId}`);
     return v === null ? true : v === "open";
   });
+  const { t, isRenamed, getDefault } = useLabels();
+
+  const ppName = t("panel.past_papers");
+  const ppDefault = getDefault("panel.past_papers");
+  const ppRenamed = isRenamed("panel.past_papers");
 
   const toggle = () =>
     setOpen((o) => {
@@ -29,7 +34,9 @@ export default function InstructionsPanel({ examId, statusLine }) {
       <button type="button" onClick={toggle} className="flex w-full items-center justify-between gap-2">
         <span className="flex items-center gap-1.5">
           <BookOpen className="h-3.5 w-3.5 text-[#8A867C]" strokeWidth={1.9} />
-          <span className="font-heading text-[14px] font-semibold text-[#1E2A24]">How sources work</span>
+          <span className="font-heading text-[14px] font-semibold text-[#1E2A24]">
+            <Label k="panel.instructions" />
+          </span>
         </span>
         <ChevronDown className={`h-4 w-4 text-[#8A867C] transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.9} />
       </button>
@@ -41,6 +48,13 @@ export default function InstructionsPanel({ examId, statusLine }) {
               <span>{text}</span>
             </li>
           ))}
+          <li className="flex gap-2 text-[11.5px] leading-relaxed text-[#6B6A60]">
+            <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[#2E4739] font-mono text-[9px] text-[#FBF7F0]">4</span>
+            <span>
+              {ppName} go in the {ppName} section{ppRenamed ? ` (your name for: ${ppDefault})` : ""}. They count how often topics
+              appear, and they never add topics.
+            </span>
+          </li>
         </ol>
       )}
       <p className="mt-3 border-t border-[#F3EBDE] pt-2.5 font-mono text-[10.5px] uppercase tracking-[0.1em] text-[#6B6A60]">{statusLine}</p>

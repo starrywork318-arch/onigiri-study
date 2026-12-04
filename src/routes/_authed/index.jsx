@@ -7,6 +7,7 @@ import ExamFilter from "@/components/ExamFilter";
 import DevTodayControl from "@/components/DevTodayControl";
 import ExamDialog from "@/components/ExamDialog";
 import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
+import { useLabels } from "@/lib/LabelsContext";
 
 export const Route = createFileRoute("/_authed/")({
   ssr: false,
@@ -37,6 +38,7 @@ const METHODS = [
 
 function TodayPage() {
   const plan = useTodayPlan();
+  const { t } = useLabels();
   const { today, exam } = plan;
 
   const topics = exam ? plan.topics.filter((topic) => topic.exam_id === exam.id && !topic.is_heading) : [];
@@ -158,7 +160,7 @@ function TodayPage() {
                   </div>
                   <div>
                     <div className="flex justify-between text-[11px] text-[#6B6A60]">
-                      <span>Verified as “can teach it”</span>
+                      <span>Verified as “{t("fam.teach")}”</span>
                       <span className="font-mono">{teachable} topics</span>
                     </div>
                     <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#F1EADF]">

@@ -1,5 +1,6 @@
 import SeasonItem from "@/components/season/SeasonItem";
 import { formatLongDate } from "@/lib/scheduler";
+import { Label } from "@/lib/LabelsContext";
 
 export default function DayView({ date, day, colors, onMarkDone }) {
   const items = day || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
@@ -8,11 +9,11 @@ export default function DayView({ date, day, colors, onMarkDone }) {
   // Re-verify first, then must-study, then optional — matching the priority the
   // user asked for. Completed and missed follow.
   const sections = [
-    { key: "recheck", title: "Re-verify today", items: items.recheck },
-    { key: "must", title: "Must study", items: items.must },
-    { key: "optional", title: "Optional", items: items.optional },
-    { key: "completed", title: "Completed", items: items.completed },
-    { key: "missed", title: "Missed", items: items.missed },
+    { key: "recheck", items: items.recheck },
+    { key: "must", items: items.must },
+    { key: "optional", items: items.optional },
+    { key: "completed", items: items.completed },
+    { key: "missed", items: items.missed },
   ].filter((s) => s.items.length > 0);
 
   return (
@@ -43,7 +44,7 @@ export default function DayView({ date, day, colors, onMarkDone }) {
           {sections.map((s) => (
             <div key={s.key}>
               <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-[#8A867C]">
-                {s.title} · {s.items.length}
+                <Label k={`section.${s.key}`} /> · {s.items.length}
               </p>
               <div className="space-y-2">
                 {s.items.map((item, i) => (

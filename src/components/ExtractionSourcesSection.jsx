@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { HardDrive, Loader2, Sparkles, Upload } from "lucide-react";
 import MaterialRow from "@/components/MaterialRow";
+import { Label } from "@/lib/LabelsContext";
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg";
 
@@ -27,7 +28,9 @@ export default function ExtractionSourcesSection({
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-1.5">
           <Sparkles className="h-3.5 w-3.5 text-[#2E4739]" strokeWidth={1.9} />
-          <h3 className="font-heading text-[15px] font-semibold text-[#1E2A24]">Topic extraction sources</h3>
+          <h3 className="min-w-0 font-heading text-[15px] font-semibold text-[#1E2A24]">
+            <Label k="panel.extraction_sources" />
+          </h3>
           <span className="font-mono text-[10px] text-[#B9AE9B]">{sourceFiles.length}</span>
         </div>
         <input

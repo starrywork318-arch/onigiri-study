@@ -35,6 +35,7 @@ import SuggestionReview from "@/components/SuggestionReview";
 import UnmatchedQuestions from "@/components/UnmatchedQuestions";
 import BaselinePrompt from "@/components/BaselinePrompt";
 import DrivePicker from "@/components/DrivePicker";
+import { Label, useLabels } from "@/lib/LabelsContext";
 import { toast } from "sonner";
 
 async function sha256(file) {
@@ -45,6 +46,7 @@ async function sha256(file) {
 
 export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 }) {
   const [open, setOpen] = useState(false);
+  const { t } = useLabels();
   const {
     materials: rawMaterials,
     suggestions,
@@ -449,7 +451,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
       </SheetTrigger>
       <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
         <SheetHeader>
-          <SheetTitle>Materials</SheetTitle>
+          <SheetTitle><Label k="panel.materials" /></SheetTitle>
         </SheetHeader>
 
         <div className="px-5 pb-8">
@@ -510,7 +512,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
 
                 <MaterialSection
                   kind="notes"
-                  title="Notes (reference only)"
+                  title={<Label k="panel.notes" />}
                   icon={FileText}
                   files={otherNotes}
                   uploading={uploading === "notes"}
@@ -526,7 +528,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
 
                 <MaterialSection
                   kind="past_paper"
-                  title="Past papers"
+                  title={<Label k="panel.past_papers" />}
                   icon={ScrollText}
                   files={papers}
                   uploading={uploading === "past_paper"}
@@ -560,7 +562,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
               </div>
 
               <p className="mt-6 text-[11px] leading-relaxed text-[#A9A296]">
-                Topic extraction sources define and suggest topics. Notes (reference only) and past papers never create
+                {t("panel.extraction_sources")} define and suggest topics. {t("panel.notes")} and {t("panel.past_papers").toLowerCase()} never create
                 topics. Duplicates are detected by content hash. Files are stored privately.
               </p>
             </>

@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 import DevListCallCounter from "@/components/DevListCallCounter";
+import PersonalizeButton from "@/components/PersonalizePanel";
+import { Label } from "@/lib/LabelsContext";
 
 function Mark() {
   return (
@@ -19,10 +21,10 @@ function Mark() {
 }
 
 const NAV = [
-  { to: "/", label: "Today", icon: CalendarDays },
-  { to: "/season", label: "Season", icon: CalendarRange },
-  { to: "/exams", label: "Exams", icon: ListChecks },
-  { to: "/gadget", label: "Gadget", icon: MonitorSmartphone },
+  { to: "/", key: "today", icon: CalendarDays },
+  { to: "/season", key: "season", icon: CalendarRange },
+  { to: "/exams", key: "exams", icon: ListChecks },
+  { to: "/gadget", key: "gadget", icon: MonitorSmartphone },
 ];
 
 export default function Layout({ children }) {
@@ -43,18 +45,21 @@ export default function Layout({ children }) {
                 activeProps={{ className: "bg-[#2E4739] text-[#FBF7F0] hover:bg-[#2E4739] hover:text-[#FBF7F0]" }}
               >
                 <item.icon className="h-4 w-4" strokeWidth={1.8} />
-                {item.label}
+                <Label k={`nav.${item.key}`} className="max-w-[150px]" />
               </Link>
             ))}
           </nav>
-          <button
-            type="button"
-            onClick={() => logout()}
+          <div className="flex items-center gap-1.5">
+            <PersonalizeButton />
+            <button
+              type="button"
+              onClick={() => logout()}
             className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
           >
-            <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
-            <span className="hidden sm:inline">Sign out</span>
-          </button>
+              <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span className="hidden sm:inline">Sign out</span>
+            </button>
+          </div>
         </div>
         <nav className="flex items-center gap-1 overflow-x-auto px-4 pb-2 md:hidden">
           {NAV.map((item) => (
@@ -66,7 +71,7 @@ export default function Layout({ children }) {
               activeProps={{ className: "bg-[#2E4739] text-[#FBF7F0]" }}
             >
               <item.icon className="h-3.5 w-3.5" strokeWidth={1.8} />
-              {item.label}
+              <Label k={`nav.${item.key}`} className="max-w-[120px]" />
             </Link>
           ))}
         </nav>

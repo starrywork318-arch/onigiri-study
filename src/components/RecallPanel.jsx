@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { generateRecallQuiz, gradeRecallQuiz } from "@/lib/study-fns";
+import { useLabels } from "@/lib/LabelsContext";
 import { toast } from "sonner";
 
 export default function RecallPanel({ topic, onVerified }) {
+  const { t } = useLabels();
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState([]);
   const [result, setResult] = useState(null);
@@ -55,7 +57,7 @@ export default function RecallPanel({ topic, onVerified }) {
         <h3 className="mt-1 font-heading text-[17px] font-semibold text-[#1E2A24]">40-question recall test</h3>
         <p className="mt-1 text-[12px] leading-relaxed text-[#6B6A60]">
           Forty short answers written in the style of your past papers. Score 70% or more and the topic is
-          verified as “can recall it”.
+          verified as “{t("fam.recall")}”.
         </p>
       </div>
 
