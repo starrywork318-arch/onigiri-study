@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
 import { applyRecheck, dropLevel, buildSchedule, daysUntil, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
+import { runExtractionPipeline } from "@/lib/extraction.server";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -188,43 +189,27 @@ export const addExtractionSource = createServerFn({ method: "POST" })
     const subByTitle = new Set(existing.filter((t) => !t.is_heading).map((s) => normTitle(s.title)));
 
     if (data.tier === "baseline") {
-      const prompt = `You help a university student turn lecture notes into an exam study plan.\nCourse: ${examLabel(exam)}.\nSource file: ${material.file_name}.\nRead the attached notes and organise every distinct examinable point into two levels.\nRules:\n- First choose 4-12 grand headings (a body system, module or paper area, e.g. "Cardiovascular system").\n- Under each heading list 2-8 subtopics, each a short title a student would recognise (max 9 words).\n- Every subtopic must sit under a heading — never output a subtopic without a parent heading.\n- Merge overlapping material into a single subtopic.\n- "summary": 2-3 sentences naming the specific facts, terms and mechanisms worth testing.\n- "key_terms": up to 5 precise terms from the notes.\n- Only include content actually present in the notes.`;
-      const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
-        prompt,
-        file_urls: [material.file_uri],
-        response_json_schema: GROUP_SCHEMA,
-      });
-      const groups = Array.isArray(result?.groups) ? result.groups : [];
-      let added = 0;
-      const fresh = [];
-      for (const group of groups) {
-        const headingTitle = String(group?.heading || "").trim().slice(0, 180);
-        if (!headingTitle) continue;
-        const heading = await findOrCreateHeading(base44, data.examId, headingTitle, headingCache);
-        for (const item of group?.subtopics || []) {
-          const title = String(item?.title || "").trim();
-          if (!title || subByTitle.has(normTitle(title))) continue;
-          fresh.push({
-            exam_id: data.examId,
-            title: title.slice(0, 180),
-            summary: String(item.summary || "").slice(0, 1200),
-            key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
-            frequency: 0,
-            source: "notes",
-            familiarity: "never",
-            verification_method: "none",
-            parent_id: heading?.id || null,
-            source_material_id: data.materialId,
-            source_file_name: material.file_name,
-          });
-          subByTitle.add(normTitle(title));
-          added += 1;
-        }
+      // Multi-stage pipeline (discovery → match → audit → validate). Core/subtopic,
+      // high-confidence findings are auto-created; supporting, low-confidence and
+      // audit-sourced findings go to the review tray as TopicSuggestions. Existing
+      // topics are never overwritten or duplicated; a legacy one-shot call is the
+      // fallback if the vision pass yields nothing.
+      try {
+        const result = await runExtractionPipeline(base44, { exam, material, existingTopics: existing });
+        const note = [
+          `${result.added} topic${result.added === 1 ? "" : "s"} extracted`,
+          result.matchedCount ? `${result.matchedCount} already in your plan` : "",
+          result.auditPending ? `${result.auditPending} to review` : "",
+          result.scanned ? "scanned doc — OCR applied" : "",
+        ].filter(Boolean).join(" · ");
+        await base44.entities.Material.update(data.materialId, { topic_count: result.added, parse_status: "parsed", parse_note: note });
+        await base44.entities.Exam.update(data.examId, { notes_uri: material.file_uri }).catch(() => {});
+        return { tier: "baseline", added: result.added, auditPending: result.auditPending, matchedCount: result.matchedCount };
+      } catch (e) {
+        const msg = String(e?.message || e).slice(0, 220);
+        await base44.entities.Material.update(data.materialId, { parse_status: "failed", parse_note: `Pipeline error: ${msg}` }).catch(() => {});
+        return { tier: "baseline", added: 0, auditPending: 0, matchedCount: 0, error: msg };
       }
-      if (fresh.length) await base44.entities.Topic.bulkCreate(fresh);
-      await base44.entities.Material.update(data.materialId, { topic_count: added, parse_status: "parsed", parse_note: `${added} topic${added === 1 ? "" : "s"} extracted` });
-      await base44.entities.Exam.update(data.examId, { notes_uri: material.file_uri }).catch(() => {});
-      return { tier: "baseline", added };
     }
 
     // additional: suggest only genuinely new topics

@@ -115,8 +115,15 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
       const result = await addExtractionSource({ data: { materialId: material.id, examId, tier } });
       await reload();
       onChanged?.();
-      if (tier === "baseline")
-        toast.success(`${result.added} topic${result.added === 1 ? "" : "s"} extracted from ${material.file_name}`);
+      if (tier === "baseline") {
+        if (result.auditPending > 0)
+          toast.success(`${result.added} topic${result.added === 1 ? "" : "s"} extracted from ${material.file_name}`, {
+            description: `${result.auditPending} more possible topic${result.auditPending === 1 ? "" : "s"} from the completeness audit — review to add or dismiss.`,
+            duration: 10000,
+            action: { label: "Review", onClick: () => setReviewOpen(true) },
+          });
+        else toast.success(`${result.added} topic${result.added === 1 ? "" : "s"} extracted from ${material.file_name}`);
+      }
       else if (result.suggested > 0)
         toast(`${result.suggested} possible new topic${result.suggested === 1 ? "" : "s"} found in ${material.file_name}`, {
           duration: 10000,

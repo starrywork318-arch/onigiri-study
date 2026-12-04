@@ -30,6 +30,53 @@
       "type": "string",
       "description": "File and section the suggestion came from"
     },
+    "page_numbers": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "description": "Source page numbers where the candidate topic appears"
+    },
+    "classification": {
+      "type": "string",
+      "enum": [
+        "core",
+        "subtopic",
+        "supporting"
+      ],
+      "enumColors": [
+        "green",
+        "blue",
+        "gray"
+      ],
+      "default": "supporting",
+      "description": "Whether the candidate is a core taught topic, a distinct subtopic, or a supporting/incidental mention"
+    },
+    "confidence": {
+      "type": "number",
+      "description": "0-1 confidence the candidate is examinable and distinct"
+    },
+    "evidence": {
+      "type": "string",
+      "description": "One line quoting/paraphrasing where the topic appears in the source"
+    },
+    "medical_system": {
+      "type": "string",
+      "description": "Body system / module the candidate belongs to"
+    },
+    "source_stage": {
+      "type": "string",
+      "enum": [
+        "discovery",
+        "audit"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "discovery",
+      "description": "Whether the candidate came from the initial discovery pass or the completeness audit"
+    },
     "status": {
       "type": "string",
       "enum": [
@@ -44,6 +91,10 @@
       ],
       "default": "pending",
       "description": "Pending until the user adds or rejects; rejected ones are remembered so they are never re-suggested"
+    },
+    "created_topic_id": {
+      "type": "string",
+      "description": "Id of the topic created from this suggestion, if any"
     }
   },
   "required": [
