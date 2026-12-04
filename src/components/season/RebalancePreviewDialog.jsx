@@ -2,6 +2,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "@/components/ui/button";
 import { hhmm } from "@/lib/rebalance";
 import { formatDayLabel } from "@/lib/scheduler";
+import EditableText from "@/components/EditableText";
 
 export default function RebalancePreviewDialog({ open, onOpenChange, preview, onApply, applying }) {
   const p = preview;
@@ -49,7 +50,7 @@ export default function RebalancePreviewDialog({ open, onOpenChange, preview, on
 
             {p.overload?.length > 0 && (
               <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11.5px] text-rose-700">
-                Not enough time before {p.overload[0].exam.name}. See the overload warning for options.
+                Not enough time before <EditableText id={`exam.name.${p.overload[0].exam.id}`}>{p.overload[0].exam.name}</EditableText>. See the overload warning for options.
               </p>
             )}
           </div>

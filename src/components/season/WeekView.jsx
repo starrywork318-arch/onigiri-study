@@ -1,5 +1,6 @@
 import SeasonItem from "@/components/season/SeasonItem";
 import { dayMinutes, MINUTES } from "@/lib/season-calendar";
+import EditableText from "@/components/EditableText";
 
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -39,7 +40,7 @@ export default function WeekView({ weekDates, days, colors, today }) {
                     style={{ background: `${colorFor(p)}18`, color: colorFor(p) }}
                     title={`${p.name}${p.exam_time ? ` · ${p.exam_time}` : ""}`}
                   >
-                    {p.name}
+                    <EditableText id={`exam.name.${p.id}`}>{p.name}</EditableText>
                     {p.exam_time ? ` ${p.exam_time}` : ""}
                   </div>
                 ))}

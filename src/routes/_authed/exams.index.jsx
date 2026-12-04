@@ -104,7 +104,7 @@ function ExamsPage() {
                     </span>
                   </div>
                   <h2 className="mt-2 font-heading text-[20px] font-semibold leading-tight text-[#1E2A24]">
-                    {exam.name}
+                    <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
                   </h2>
                   <p className="mt-1 text-[11.5px] text-[#8A867C]">
                     {formatLongDate(exam.exam_date)}

@@ -138,7 +138,7 @@ function TodayPage() {
                   <EditableText id="today.nextexam">Next exam</EditableText>
                 </p>
                 <p className="mt-2 font-heading text-[22px] font-semibold leading-tight text-[#1E2A24]">
-                  {exam.name}
+                  <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
                 </p>
                 <p className="mt-1 text-[12px] text-[#8A867C]">
                   {[exam.course_code, exam.semester, formatLongDate(exam.exam_date)].filter(Boolean).join(" · ")}

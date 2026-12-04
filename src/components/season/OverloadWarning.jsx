@@ -1,5 +1,6 @@
 import { AlertTriangle } from "lucide-react";
 import { hhmm } from "@/lib/rebalance";
+import EditableText from "@/components/EditableText";
 
 // overload: [{ exam, mustMinutes, availableMinutes, moveToOptional: [{item,title}] }]
 // options: onRaiseCapacity, onAddDayBack, onMoveToOptional(itemIds), onDismiss
@@ -11,7 +12,7 @@ export default function OverloadWarning({ overload, onRaiseCapacity, onAddDayBac
       <div className="flex items-center gap-2">
         <AlertTriangle className="h-4 w-4 text-rose-600" strokeWidth={2} />
         <p className="text-[12.5px] font-semibold text-rose-700">
-          Not enough time: {hhmm(top.mustMinutes)} of must-study left, {hhmm(top.availableMinutes)} available before {top.exam.name}.
+          Not enough time: {hhmm(top.mustMinutes)} of must-study left, {hhmm(top.availableMinutes)} available before <EditableText id={`exam.name.${top.exam.id}`}>{top.exam.name}</EditableText>.
         </p>
       </div>
       <div className="mt-3 flex flex-wrap gap-2">

@@ -1,6 +1,7 @@
 import SeasonItem from "@/components/season/SeasonItem";
 import { formatLongDate } from "@/lib/scheduler";
 import { Label } from "@/lib/LabelsContext";
+import EditableText from "@/components/EditableText";
 
 export default function DayView({ date, day, colors, onMarkDone }) {
   const items = day || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
@@ -29,7 +30,7 @@ export default function DayView({ date, day, colors, onMarkDone }) {
               style={{ borderColor: colorFor(exam), background: `${colorFor(exam)}10` }}
             >
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: colorFor(exam) }} />
-              <span className="text-[12.5px] font-semibold text-[#1E2A24]">{exam.name}</span>
+              <span className="text-[12.5px] font-semibold text-[#1E2A24]"><EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText></span>
               {exam.exam_time && <span className="font-mono text-[11px] text-[#6B6A60]">· {exam.exam_time}</span>}
               <span className="ml-auto text-[10.5px] font-medium text-[#9a4a36]">exam day</span>
             </div>

@@ -1,3 +1,4 @@
+import EditableText from "@/components/EditableText";
 // Colour-coded exam filter chips used on Today and the gadget, mirroring the
 // Season tab's per-exam filter. `filter` is a Set of exam ids, or null for all.
 export default function ExamFilter({ exams, colors, filter, onToggleExam, onAll }) {
@@ -24,7 +25,7 @@ export default function ExamFilter({ exams, colors, filter, onToggleExam, onAll 
         return chip(on, () => onToggleExam(e.id), (
           <>
             <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-            <span className="max-w-[140px] truncate">{e.name}</span>
+            <span className="max-w-[140px] truncate"><EditableText id={`exam.name.${e.id}`}>{e.name}</EditableText></span>
           </>
         ));
       })}

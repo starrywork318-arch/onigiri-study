@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight, Filter } from "lucide-react";
+import EditableText from "@/components/EditableText";
 
 const VIEWS = ["day", "week", "month"];
 
@@ -97,7 +98,7 @@ function ExamFilter({ exams, colors, filter, onToggleExam, onAllExams }) {
                   onChange={() => onToggleExam(e.id)}
                 />
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: colors?.get(e.id) || "#2E4739" }} />
-                <span className="truncate">{e.name}</span>
+                <span className="truncate"><EditableText id={`exam.name.${e.id}`}>{e.name}</EditableText></span>
               </label>
             ))}
             {exams.length === 0 && <p className="px-2 py-1.5 text-[11px] text-[#A9A296]">No exams yet.</p>}

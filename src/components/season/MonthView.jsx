@@ -1,4 +1,5 @@
 import { daysUntil } from "@/lib/scheduler";
+import EditableText from "@/components/EditableText";
 
 const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -49,7 +50,7 @@ export default function MonthView({ gridDates, days, colors, today, anchor, onPi
                       style={{ background: `${colorFor(p)}22`, color: colorFor(p) }}
                       title={`${p.name}${p.exam_time ? ` · ${p.exam_time}` : ""}`}
                     >
-                      {p.name}
+                      <EditableText id={`exam.name.${p.id}`}>{p.name}</EditableText>
                       {p.exam_time ? ` ${p.exam_time}` : ""}
                     </span>
                   ))}

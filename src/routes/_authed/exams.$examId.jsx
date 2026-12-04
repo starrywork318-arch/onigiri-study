@@ -175,7 +175,7 @@ function ExamPage() {
             {[exam.course_code, exam.semester].filter(Boolean).join(" · ") || "Exam"}
           </p>
           <h1 className="mt-2 font-heading text-[32px] font-semibold leading-[1.05] tracking-tight text-[#1E2A24] md:text-[40px]">
-            {exam.name}
+            <EditableText id={`exam.name.${exam.id}`}>{exam.name}</EditableText>
           </h1>
           <p className="mt-2 text-[13px] text-[#6B6A60]">
             {formatLongDate(exam.exam_date)}
