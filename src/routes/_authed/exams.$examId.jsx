@@ -156,7 +156,7 @@ function ExamPage() {
           </div>
         </div>
         <div className="mt-3">
-          <TopicTable topics={topics} schedule={schedule} />
+          <TopicTable topics={topics} schedule={schedule} onChange={load} />
         </div>
       </section>
     </div>

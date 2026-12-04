@@ -398,3 +398,51 @@ export const importSchedule = createServerFn({ method: "POST" })
     const created = exams.length ? await base44.entities.Exam.bulkCreate(exams) : [];
     return { added: created.length, exams: created };
   });
+
+export const subdivideTopic = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ topicId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const topic = await base44.entities.Topic.get(data.topicId);
+    const exam = await base44.entities.Exam.get(topic.exam_id);
+
+    const prompt =
+      `Break this exam topic into 2-5 smaller, distinct examinable sub-topics.\n` +
+      `Course: ${examLabel(exam)}.\n` +
+      `Topic: ${topic.title}\n` +
+      (topic.summary ? `Summary: ${topic.summary}\n` : "") +
+      (topic.key_terms?.length ? `Key terms: ${topic.key_terms.join(", ")}\n` : "") +
+      `Rules:\n- Each sub-topic gets a short title a student would recognise (max 9 words).\n- "summary": 1-2 sentences on what to test for that sub-topic.\n- "key_terms": up to 5 precise terms.\n- "appearances": 0.\n- Cover the whole topic with no overlap between sub-topics.`;
+
+    const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
+      prompt,
+      response_json_schema: TOPIC_SCHEMA,
+    });
+
+    const extracted = (Array.isArray(result?.topics) ? result.topics : [])
+      .map((item) => ({
+        title: String(item?.title || "").trim().slice(0, 180),
+        summary: String(item?.summary || "").slice(0, 1200),
+        key_terms: Array.isArray(item.key_terms) ? item.key_terms.slice(0, 6).map(String) : [],
+      }))
+      .filter((item) => item.title);
+
+    if (!extracted.length) return { added: 0 };
+
+    const share = Math.max(1, Math.round((Number(topic.frequency) || 1) / extracted.length));
+    const children = extracted.map((item) => ({
+      exam_id: topic.exam_id,
+      title: item.title,
+      summary: item.summary,
+      key_terms: item.key_terms,
+      frequency: share,
+      source: topic.source || "manual",
+      familiarity: "never",
+      verification_method: "none",
+    }));
+
+    await base44.entities.Topic.bulkCreate(children);
+    await base44.entities.Topic.delete(topic.id);
+    return { added: children.length };
+  });
