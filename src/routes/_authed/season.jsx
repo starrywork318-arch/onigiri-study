@@ -1,8 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, CalendarRange, Settings as SettingsIcon, Sparkles } from "lucide-react";
-import { base44 } from "@/api/base44Client";
-import { asList } from "@/lib/list";
+import { useMemo, useState } from "react";
+import { AlertCircle, ArrowRight, CalendarRange, Loader2, Settings as SettingsIcon, Sparkles } from "lucide-react";
 import { formatLongDate, todayISO } from "@/lib/scheduler";
 import {
   addDaysISO,
@@ -13,18 +11,18 @@ import {
   weekDays,
   weekLabel,
 } from "@/lib/season-calendar";
+import { computeOverload } from "@/lib/rebalance";
 import {
   applyRebalance,
   cancelRebalance,
-  ensureSeasonPlan,
-  getOverloadState,
-  getPlanSettings,
   markItemDone,
   markRangeMissed,
   rebalancePreview,
   savePlanSettings,
   undoRebalance,
 } from "@/lib/study-fns";
+import { base44 } from "@/api/base44Client";
+import { useStudyData } from "@/lib/study-cache";
 import SeasonToolbar from "@/components/season/SeasonToolbar";
 import DayView from "@/components/season/DayView";
 import WeekView from "@/components/season/WeekView";
@@ -62,14 +60,48 @@ function rangeISO(from, to) {
   return out;
 }
 
+function LoadError({ message, onRetry, retrying }) {
+  return (
+    <div className="mt-6 rounded-[22px] border border-rose-200 bg-rose-50 px-6 py-10 text-center">
+      <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
+      <h2 className="mt-3 font-heading text-[20px] font-semibold text-[#1E2A24]">
+        {retrying ? "Couldn't load, retrying" : "Couldn't load"}
+      </h2>
+      <p className="mx-auto mt-1.5 max-w-md text-[12.5px] leading-relaxed text-[#6B6A60]">
+        {message || "A list call failed. Your data is still safe."}
+      </p>
+      {retrying ? (
+        <p className="mt-4 inline-flex items-center gap-1.5 text-[12px] text-[#6B6A60]">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Retrying after the rate-limit window…
+        </p>
+      ) : (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]"
+        >
+          Try again
+        </button>
+      )}
+    </div>
+  );
+}
+
 function SeasonPage() {
-  const [exams, setExams] = useState([]);
-  const [topics, setTopics] = useState([]);
-  const [items, setItems] = useState([]);
-  const [settings, setSettings] = useState({ capacity_minutes: 180, days_off: [], blackout_dates: [] });
-  const [changes, setChanges] = useState([]);
-  const [overload, setOverload] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    exams,
+    topics,
+    items,
+    settings,
+    changes,
+    status,
+    error,
+    fetchedAt,
+    refetch,
+    invalidateItems,
+    reloadChanges,
+    patchItem,
+  } = useStudyData();
   const [busy, setBusy] = useState(false);
 
   const [view, setView] = useState(() =>
@@ -81,59 +113,7 @@ function SeasonPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [missedOpen, setMissedOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-
-  const reloadItems = useCallback(async () => {
-    const list = asList(await base44.entities.ScheduledItem.list({ sort: "-created_date", limit: 1000 }));
-    setItems(list);
-    const ch = asList(await base44.entities.PlanChange.list({ sort: "-created_date", limit: 20 }));
-    setChanges(ch);
-  }, []);
-
-  const refreshOverload = useCallback(
-    async (ids) => {
-      if (!ids.length) return;
-      try {
-        setOverload(asList(await getOverloadState({ data: { examIds: ids } })));
-      } catch {
-        setOverload([]);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [examList, topicList] = await Promise.all([
-          base44.entities.Exam.list({ sort: "exam_date" }),
-          base44.entities.Topic.list({ sort: "-created_date", limit: 500 }),
-        ]);
-        const s = await getPlanSettings();
-        if (!alive) return;
-        const exams0 = asList(examList);
-        setExams(exams0);
-        setTopics(asList(topicList));
-        setSettings(s);
-        const initial = asList(await base44.entities.ScheduledItem.list({ sort: "-created_date", limit: 1000 }));
-        if (!alive) return;
-        setItems(initial);
-        setLoading(false);
-        // generate/sync the persisted plan in the background, then refresh
-        (async () => {
-          await ensureSeasonPlan({ data: { examIds: exams0.map((e) => e.id) } }).catch(() => null);
-          if (!alive) return;
-          await reloadItems();
-          await refreshOverload(exams0.map((e) => e.id));
-        })();
-      } catch {
-        if (alive) setLoading(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [reloadItems, refreshOverload]);
+  const [overloadDismissed, setOverloadDismissed] = useState(false);
 
   const setViewPersist = (v) => {
     setView(v);
@@ -165,6 +145,19 @@ function SeasonPage() {
   const missedDays = new Set(missedItems.map((it) => it.date));
   const missedCount = missedItems.length;
 
+  // Overload is computed client-side from the cached data — no server call.
+  const overload = useMemo(() => {
+    if (!upcoming.length) return [];
+    const topicById = new Map(topics.map((t) => [t.id, t]));
+    const withTopic = items.map((it) => ({ ...it, topic: topicById.get(it.topic_id) }));
+    try {
+      return computeOverload(upcoming, withTopic, settings, todayISO());
+    } catch {
+      return [];
+    }
+  }, [upcoming, items, topics, settings]);
+  const shownOverload = overloadDismissed ? [] : overload;
+
   const step = (dir) => {
     if (view === "day") setAnchor(addDaysISO(anchor, dir));
     else if (view === "week") setAnchor(addDaysISO(anchor, dir * 7));
@@ -178,11 +171,11 @@ function SeasonPage() {
   const label = view === "day" ? formatLongDate(anchor) : view === "week" ? weekLabel(anchor) : monthLabel(anchor);
 
   const markDone = async (itemId) => {
-    setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, status: "done" } : it)));
+    patchItem(itemId, { status: "done", completed_at: new Date().toISOString() });
     try {
       await markItemDone({ data: { itemId } });
     } catch {
-      await reloadItems();
+      await invalidateItems();
       toast.error("Could not mark that done.");
     }
   };
@@ -205,9 +198,9 @@ function SeasonPage() {
     if (!preview?.changeId) return;
     setBusy(true);
     try {
-      const before = JSON.parse(JSON.stringify(items.map((it) => ({ id: it.id, date: it.date }))));
       await applyRebalance({ data: { changeId: preview.changeId } });
-      await reloadItems();
+      await invalidateItems();
+      await reloadChanges();
       setPreviewOpen(false);
       toast("Plan rebalanced.", {
         duration: 15000,
@@ -216,7 +209,8 @@ function SeasonPage() {
           onClick: async () => {
             try {
               await undoRebalance({ data: { changeId: preview.changeId } });
-              await reloadItems();
+              await invalidateItems();
+              await reloadChanges();
               toast.success("Rebalance undone.");
             } catch {
               toast.error("Could not undo.");
@@ -244,10 +238,7 @@ function SeasonPage() {
     setBusy(true);
     try {
       await Promise.all(allIds.map((id) => markRangeMissed({ data: { examId: id, dates } }).catch(() => null)));
-      await reloadItems();
-      if (missedCount === 0 && items.every((it) => it.status !== "missed")) {
-        toast("Nothing was scheduled on those days.");
-      }
+      await invalidateItems();
       await startRebalance("manual-missed");
     } finally {
       setBusy(false);
@@ -257,10 +248,8 @@ function SeasonPage() {
   const saveSettings = async (data) => {
     try {
       await savePlanSettings({ data });
-      const s = await getPlanSettings();
-      setSettings(s);
+      await refetch();
       setSettingsOpen(false);
-      await refreshOverload(allIds);
       toast.success("Availability saved.");
     } catch {
       toast.error("Could not save settings.");
@@ -271,8 +260,7 @@ function SeasonPage() {
     if (!itemIds.length) return;
     try {
       await base44.entities.ScheduledItem.bulkUpdate(itemIds.map((id) => ({ id, kind: "optional" })));
-      await reloadItems();
-      await refreshOverload(allIds);
+      await invalidateItems();
       toast.success(`Moved ${itemIds.length} must item${itemIds.length === 1 ? "" : "s"} to optional.`);
     } catch {
       toast.error("Could not move those items.");
@@ -288,6 +276,10 @@ function SeasonPage() {
       return next.size === 0 ? null : next;
     });
 
+  const loading = !fetchedAt && (status === "loading" || status === "retrying");
+  const retrying = status === "retrying" && !fetchedAt;
+  const loadError = status === "error";
+
   return (
     <div className="mx-auto w-full max-w-6xl px-4 py-8 md:px-8 md:py-12">
       <div className="flex items-center gap-2">
@@ -298,7 +290,11 @@ function SeasonPage() {
         One plan for every paper
       </h1>
 
-      {loading ? (
+      {loadError ? (
+        <LoadError message={error} onRetry={() => refetch()} />
+      ) : retrying ? (
+        <LoadError message={error} retrying />
+      ) : loading ? (
         <div className="mt-6 h-[420px] animate-pulse rounded-[22px] border border-[#E2D8C7] bg-white/70" />
       ) : upcoming.length === 0 ? (
         <div className="mt-6 rounded-[22px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-12 text-center">
@@ -329,14 +325,14 @@ function SeasonPage() {
             </div>
           )}
 
-          {overload.length > 0 && (
+          {shownOverload.length > 0 && (
             <div className="mt-4">
               <OverloadWarning
-                overload={overload}
+                overload={shownOverload}
                 onRaiseCapacity={() => setSettingsOpen(true)}
                 onAddDayBack={() => setSettingsOpen(true)}
                 onMoveToOptional={moveMustToOptional}
-                onDismiss={() => setOverload([])}
+                onDismiss={() => setOverloadDismissed(true)}
               />
             </div>
           )}

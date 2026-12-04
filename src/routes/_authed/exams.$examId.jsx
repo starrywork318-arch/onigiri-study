@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Plus } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, ArrowLeft, Loader2, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { buildSchedule, daysUntil, formatLongDate } from "@/lib/scheduler";
+import { useStudyData } from "@/lib/study-cache";
 import MaterialsPanel from "@/components/MaterialsPanel";
 import ExamOverloadCard from "@/components/season/ExamOverloadCard";
 import ScheduleStrip from "@/components/ScheduleStrip";
@@ -16,28 +17,22 @@ export const Route = createFileRoute("/_authed/exams/$examId")({
 
 function ExamPage() {
   const { examId } = Route.useParams();
-  const [state, setState] = useState({ loading: true, exam: null, topics: [] });
+  const { exams, topics, status, fetchedAt, refetch, refreshTopics, patchTopics } = useStudyData();
   const [newTopic, setNewTopic] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    const [exam, topics] = await Promise.all([
-      base44.entities.Exam.get(examId),
-      base44.entities.Topic.filter({ exam_id: examId }),
-    ]);
-    setState({ loading: false, exam, topics: asList(topics) });
-  }, [examId]);
-
-  useEffect(() => {
-    load().catch(() => setState({ loading: false, exam: null, topics: [] }));
-  }, [load]);
+  const exam = exams.find((e) => e.id === examId) || null;
+  const examTopics = topics.filter((t) => t.exam_id === examId);
+  const loading = !fetchedAt && (status === "loading" || status === "retrying");
+  const retrying = status === "retrying" && !fetchedAt;
+  const loadError = status === "error";
 
   const addTopic = async () => {
     const title = newTopic.trim();
     if (!title) return;
     setSaving(true);
     try {
-      await base44.entities.Topic.create({
+      const created = await base44.entities.Topic.create({
         exam_id: examId,
         title,
         frequency: 0,
@@ -46,8 +41,8 @@ function ExamPage() {
         verification_method: "none",
       });
       setNewTopic("");
-      await load();
-    } catch (error) {
+      patchTopics((prev) => [...prev, created]);
+    } catch {
       toast.error("Could not add that topic.");
     } finally {
       setSaving(false);
@@ -56,12 +51,12 @@ function ExamPage() {
 
   const deleteTopic = async (topic) => {
     const snapshot = { ...topic };
-    setState((s) => ({ ...s, topics: s.topics.filter((t) => t.id !== topic.id) }));
+    patchTopics((prev) => prev.filter((t) => t.id !== topic.id));
     try {
       await base44.entities.Topic.delete(topic.id);
     } catch {
       toast.error("Could not delete that topic.");
-      await load();
+      await refreshTopics();
       return;
     }
     toast("Topic deleted.", {
@@ -74,25 +69,25 @@ function ExamPage() {
     const { id, created_date, updated_date, created_by_id, ...rest } = snapshot;
     try {
       const restored = await base44.entities.Topic.create(rest);
-      setState((s) => ({ ...s, topics: [...s.topics, restored] }));
+      patchTopics((prev) => [...prev, restored]);
       toast.success("Topic restored.");
     } catch {
       toast.error("Could not restore the topic.");
-      await load();
+      await refreshTopics();
     }
   };
 
   const deleteHeading = async (heading, children) => {
-    const kids = Array.isArray(children) ? children : asList(await base44.entities.Topic.filter({ parent_id: heading.id }));
+    const kids = Array.isArray(children) ? children : examTopics.filter((t) => t.parent_id === heading.id);
     const snap = { heading: { ...heading }, children: kids.map((c) => ({ ...c })) };
     const ids = new Set([heading.id, ...kids.map((c) => c.id)]);
-    setState((s) => ({ ...s, topics: s.topics.filter((t) => !ids.has(t.id)) }));
+    patchTopics((prev) => prev.filter((t) => !ids.has(t.id)));
     try {
       if (kids.length) await base44.entities.Topic.deleteMany({ parent_id: heading.id });
       await base44.entities.Topic.delete(heading.id);
     } catch {
       toast.error("Could not delete that heading.");
-      await load();
+      await refreshTopics();
       return;
     }
     toast("Group deleted.", {
@@ -115,19 +110,37 @@ function ExamPage() {
             )
           )
         : [];
-      setState((s) => ({ ...s, topics: [...s.topics, newHeading, ...kids] }));
+      patchTopics((prev) => [...prev, newHeading, ...kids]);
       toast.success("Group restored.");
     } catch {
       toast.error("Could not restore the group.");
-      await load();
+      await refreshTopics();
     }
   };
 
-  if (state.loading) {
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-6xl px-5 py-16 text-center">
+        <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
+        <p className="mt-3 text-[13px] text-[#6B6A60]">Couldn't load this exam. Your data is still safe.</p>
+        <button type="button" onClick={() => refetch()} className="mt-3 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]">Try again</button>
+      </div>
+    );
+  }
+
+  if (retrying) {
+    return (
+      <div className="mx-auto flex max-w-6xl items-center gap-2 px-5 py-12 text-[13px] text-[#8A867C]">
+        <Loader2 className="h-4 w-4 animate-spin" /> Couldn't load, retrying…
+      </div>
+    );
+  }
+
+  if (loading) {
     return <p className="mx-auto max-w-6xl px-5 py-12 text-[13px] text-[#8A867C]">Loading exam…</p>;
   }
 
-  if (!state.exam) {
+  if (!exam) {
     return (
       <div className="mx-auto max-w-6xl px-5 py-16 text-center">
         <p className="text-[13px] text-[#8A867C]">That exam is no longer available.</p>
@@ -138,10 +151,9 @@ function ExamPage() {
     );
   }
 
-  const { exam, topics } = state;
-  const schedule = buildSchedule(topics, exam.exam_date);
+  const schedule = buildSchedule(examTopics, exam.exam_date);
   const left = daysUntil(exam.exam_date);
-  const leaves = topics.filter((topic) => !topic.is_heading);
+  const leaves = examTopics.filter((topic) => !topic.is_heading);
   const covered = leaves.filter((topic) => topic.familiarity !== "never").length;
   const teachable = leaves.filter((topic) => topic.familiarity === "teach").length;
 
@@ -186,7 +198,7 @@ function ExamPage() {
       </div>
 
       <div className="mt-7">
-        <MaterialsPanel examId={examId} onChanged={load} subtopicCount={leaves.length} />
+        <MaterialsPanel examId={examId} onChanged={refreshTopics} subtopicCount={leaves.length} />
       </div>
 
       <div className="mt-5">
@@ -232,9 +244,9 @@ function ExamPage() {
         </div>
         <div className="mt-3">
           <TopicTable
-            topics={topics}
+            topics={examTopics}
             schedule={schedule}
-            onChange={load}
+            onChange={refreshTopics}
             onDeleteTopic={deleteTopic}
             onDeleteHeading={deleteHeading}
           />

@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, MonitorSmartphone } from "lucide-react";
+import { AlertCircle, ArrowRight, MonitorSmartphone } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
 import DayView from "@/components/season/DayView";
@@ -29,13 +29,27 @@ function GadgetPage() {
       </p>
 
       <div className="mt-6">
-        {plan.loading && (
+        {plan.loadError && (
+          <div className="rounded-[26px] border border-rose-200 bg-rose-50 px-5 py-10 text-center">
+            <AlertCircle className="mx-auto h-5 w-5 text-rose-500" strokeWidth={1.8} />
+            <p className="mt-2 text-[12.5px] text-[#6B6A60]">Couldn't load your plan.</p>
+            <button type="button" onClick={() => plan.refetch()} className="mt-3 rounded-full bg-[#2E4739] px-3 py-1.5 text-[11px] font-semibold text-[#FBF7F0]">Try again</button>
+          </div>
+        )}
+
+        {!plan.loadError && plan.retrying && (
+          <p className="rounded-[26px] border border-[#E2D8C7] bg-white px-5 py-10 text-center text-[12.5px] text-[#8A867C]">
+            Couldn't load, retrying…
+          </p>
+        )}
+
+        {!plan.loadError && !plan.retrying && plan.loading && (
           <p className="rounded-[26px] border border-[#E2D8C7] bg-white px-5 py-10 text-center text-[12.5px] text-[#8A867C]">
             Loading today…
           </p>
         )}
 
-        {!plan.loading && plan.upcoming.length === 0 && (
+        {!plan.loadError && !plan.retrying && !plan.loading && plan.upcoming.length === 0 && (
           <div className="rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-12 text-center">
             <p className="text-[13px] text-[#6B6A60]">No upcoming exam yet, so there is nothing scheduled.</p>
             <Link
@@ -48,7 +62,7 @@ function GadgetPage() {
           </div>
         )}
 
-        {!plan.loading && plan.upcoming.length > 0 && (
+        {!plan.loadError && !plan.retrying && !plan.loading && plan.upcoming.length > 0 && (
           <>
             <div className="mb-3">
               <ExamFilter

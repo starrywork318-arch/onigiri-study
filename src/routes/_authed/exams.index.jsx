@@ -1,9 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ArrowRight, GraduationCap } from "lucide-react";
-import { base44 } from "@/api/base44Client";
-import { asList } from "@/lib/list";
+import { useMemo } from "react";
+import { AlertCircle, ArrowRight, GraduationCap, Loader2 } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
+import { useStudyData } from "@/lib/study-cache";
 import ExamDialog from "@/components/ExamDialog";
 import ImportSchedule from "@/components/ImportSchedule";
 
@@ -12,24 +11,16 @@ export const Route = createFileRoute("/_authed/exams/")({
 });
 
 function ExamsPage() {
-  const [state, setState] = useState({ loading: true, exams: [], topics: [] });
+  const { exams, topics, status, fetchedAt, refetch } = useStudyData();
+  const loading = !fetchedAt && (status === "loading" || status === "retrying");
+  const retrying = status === "retrying" && !fetchedAt;
+  const loadError = status === "error";
 
-  const reload = () => {
-    setState((prev) => ({ ...prev, loading: true }));
-    Promise.all([
-      base44.entities.Exam.list({ sort: "exam_date" }),
-      base44.entities.Topic.list({ sort: "-created_date", limit: 500 }),
-    ])
-      .then(([exams, topics]) =>
-        setState({ loading: false, exams: asList(exams), topics: asList(topics) })
-      )
-      .catch(() => setState({ loading: false, exams: [], topics: [] }));
-  };
-
-  useEffect(() => {
-    reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const topicsByExam = useMemo(() => {
+    const m = new Map();
+    for (const t of topics) (m.get(t.exam_id) || m.set(t.exam_id, []).get(t.exam_id)).push(t);
+    return m;
+  }, [topics]);
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-8 md:px-8 md:py-12">
@@ -44,14 +35,33 @@ function ExamsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <ImportSchedule onDone={reload} />
+          <ImportSchedule onDone={refetch} />
           <ExamDialog />
         </div>
       </div>
 
-      {state.loading ? (
+      {loadError ? (
+        <div className="mt-10 rounded-[26px] border border-rose-200 bg-rose-50 px-6 py-12 text-center">
+          <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
+          <h2 className="mt-3 font-heading text-[20px] font-semibold text-[#1E2A24]">Couldn't load</h2>
+          <p className="mx-auto mt-1.5 max-w-md text-[12.5px] leading-relaxed text-[#6B6A60]">
+            A list call failed. Your exams are still safe.
+          </p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]"
+          >
+            Try again
+          </button>
+        </div>
+      ) : retrying ? (
+        <div className="mt-10 flex items-center gap-2 text-[13px] text-[#8A867C]">
+          <Loader2 className="h-4 w-4 animate-spin" /> Couldn't load, retrying…
+        </div>
+      ) : loading ? (
         <p className="mt-10 text-[13px] text-[#8A867C]">Loading your exams…</p>
-      ) : state.exams.length === 0 ? (
+      ) : exams.length === 0 ? (
         <div className="mt-10 rounded-[26px] border border-dashed border-[#DCCFBB] bg-[#FFFDF9] px-6 py-14 text-center">
           <GraduationCap className="mx-auto h-7 w-7 text-[#C4BAAB]" strokeWidth={1.6} />
           <h2 className="mt-3 font-heading text-[22px] font-semibold text-[#1E2A24]">Start with your next exam</h2>
@@ -65,9 +75,9 @@ function ExamsPage() {
         </div>
       ) : (
         <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {state.exams.map((exam) => {
-            const topics = state.topics.filter((topic) => topic.exam_id === exam.id);
-            const teachable = topics.filter((topic) => topic.familiarity === "teach").length;
+          {exams.map((exam) => {
+            const examTopics = topicsByExam.get(exam.id) || [];
+            const teachable = examTopics.filter((topic) => topic.familiarity === "teach").length;
             const left = daysUntil(exam.exam_date);
             return (
               <Link
@@ -98,7 +108,7 @@ function ExamsPage() {
                   </p>
                   <div className="mt-4 flex gap-4">
                     <div>
-                      <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{topics.length}</p>
+                      <p className="font-heading text-[19px] font-semibold text-[#1E2A24]">{examTopics.length}</p>
                       <p className="font-mono text-[9px] uppercase tracking-[0.12em] text-[#A9A296]">topics</p>
                     </div>
                     <div>

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { FileText, FolderOpen, ScrollText } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
+import { useMaterialsData } from "@/lib/study-cache";
 import { compressImage } from "@/lib/compress";
 import {
   addExtractionSource,
@@ -42,10 +43,21 @@ async function sha256(file) {
 
 export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 }) {
   const [open, setOpen] = useState(false);
-  const [materials, setMaterials] = useState([]);
-  const [suggestions, setSuggestions] = useState([]);
-  const [unmatched, setUnmatched] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const {
+    materials: rawMaterials,
+    suggestions,
+    unmatched,
+    status,
+    fetchedAt,
+    reload: invalidate,
+    removeLocal,
+  } = useMaterialsData(examId);
+  const materials = useMemo(
+    () => [...rawMaterials].sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || ""))),
+    [rawMaterials]
+  );
+  const loading = !fetchedAt && (status === "loading" || status === "retrying");
+  const loadError = status === "error";
   const [uploading, setUploading] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [confirmTarget, setConfirmTarget] = useState(null);
@@ -53,32 +65,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [reviewOpen, setReviewOpen] = useState(false);
   const [baselineOpen, setBaselineOpen] = useState(false);
 
-  const reload = useCallback(async () => {
-    if (!examId) return;
-    setLoading(true);
-    try {
-      const [list, sugg, unq] = await Promise.all([
-        base44.entities.Material.filter({ exam_id: examId }),
-        base44.entities.TopicSuggestion.filter({ exam_id: examId }),
-        base44.entities.UnmatchedQuestion.filter({ exam_id: examId }),
-      ]);
-      const mList = asList(list);
-      mList.sort((a, b) => String(b.created_date || "").localeCompare(String(a.created_date || "")));
-      setMaterials(mList);
-      setSuggestions(asList(sugg));
-      setUnmatched(asList(unq));
-    } catch {
-      setMaterials([]);
-      setSuggestions([]);
-      setUnmatched([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [examId]);
-
-  useEffect(() => {
-    reload();
-  }, [reload]);
+  const reload = invalidate;
 
   const sources = materials.filter((m) => m.is_source);
   const baselineFiles = sources.filter((m) => m.source_tier === "baseline");
@@ -309,7 +296,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const doDeletePaper = async (material) => {
     setPaperDelete(null);
     setBusyId(material.id);
-    setMaterials((prev) => prev.filter((m) => m.id !== material.id));
+    removeLocal(material.id);
     try {
       await deletePastPaper({ data: { materialId: material.id, examId } });
       toast.success("Paper removed. Frequencies updated.");
@@ -326,7 +313,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const doDelete = async (material) => {
     setConfirmTarget(null);
     setBusyId(material.id);
-    setMaterials((prev) => prev.filter((m) => m.id !== material.id));
+    removeLocal(material.id);
     try {
       if (material.is_source) {
         await removeSourceFile({ data: { materialId: material.id } });
@@ -433,9 +420,16 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
         </SheetHeader>
 
         <div className="px-5 pb-8">
+          {loadError && (
+            <div className="mb-4 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-[12px] text-rose-700">
+              Couldn't load your materials.{" "}
+              <button type="button" onClick={() => invalidate()} className="font-semibold underline">Try again</button>
+            </div>
+          )}
+
           {loading && <p className="text-[12px] text-[#8A867C]">Loading…</p>}
 
-          {!loading && (
+          {!loading && !loadError && (
             <>
               {summary.length > 0 && (
                 <div className="mb-4 rounded-2xl border border-[#EFE7D9] bg-[#FFFDF9] px-4 py-3">

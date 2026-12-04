@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { LogOut, CalendarDays, ListChecks, MonitorSmartphone, CalendarRange } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
+import DevListCallCounter from "@/components/DevListCallCounter";
 
 function Mark() {
   return (
@@ -71,6 +72,7 @@ export default function Layout({ children }) {
         </nav>
       </header>
       <main className="pb-20">{children}</main>
+      <DevListCallCounter />
     </div>
   );
 }

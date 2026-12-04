@@ -1,78 +1,40 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { base44 } from "@/api/base44Client";
-import { asList } from "@/lib/list";
+import { useCallback, useMemo, useState } from "react";
 import { daysUntil } from "@/lib/scheduler";
 import { buildCalendarFromItems } from "@/lib/season-calendar";
-import { getAppToday, useAppToday } from "@/lib/app-today";
-import { countMissed, missedItems } from "@/lib/missed";
+import { useAppToday } from "@/lib/app-today";
+import { missedItems } from "@/lib/missed";
 import {
   applyRebalance,
   cancelRebalance,
-  ensureSeasonPlan,
   markItemDone,
   rebalancePreview,
   undoRebalance,
 } from "@/lib/study-fns";
+import { useStudyData } from "@/lib/study-cache";
 import { toast } from "sonner";
 
-// Shared plan state for the Today home page and the gadget. Shows today's
-// items from ALL upcoming exams combined (same ordering as the Season Day
-// view), colour-coded by exam, with an optional exam filter. Reads the same
-// persisted ScheduledItem records as Season, so marking done in any view is
-// reflected in the others after a normal navigation. Only item status changes.
+// Shared plan state for the Today home page and the gadget. Reads from the
+// shared study cache (one fetch per entity, 60s stale) so switching between
+// Today, the gadget and Season does not refetch. Shows today's items from ALL
+// upcoming exams combined, colour-coded by exam, with an optional exam filter.
+// Only item status changes; FSRS/familiarity/rebalance logic is untouched.
 export function useTodayPlan() {
   const today = useAppToday();
-  const [exams, setExams] = useState([]);
-  const [topics, setTopics] = useState([]);
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    exams,
+    topics,
+    items,
+    status,
+    error,
+    fetchedAt,
+    refetch,
+    invalidateItems,
+    patchItem,
+  } = useStudyData();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [filter, setFilter] = useState(null);
-
-  const reloadItems = useCallback(async () => {
-    setItems(asList(await base44.entities.ScheduledItem.list({ sort: "-created_date", limit: 1000 })));
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [examList, topicList] = await Promise.all([
-          base44.entities.Exam.list({ sort: "exam_date" }),
-          base44.entities.Topic.list({ sort: "-created_date", limit: 500 }),
-        ]);
-        if (!alive) return;
-        const ex = asList(examList);
-        setExams(ex);
-        setTopics(asList(topicList));
-        const initial = asList(await base44.entities.ScheduledItem.list({ sort: "-created_date", limit: 1000 }));
-        if (!alive) return;
-        setItems(initial);
-        setLoading(false);
-        // generate the plan only for exams without items; only sync missed
-        // days for exams that actually have overdue pending items.
-        (async () => {
-          const real = getAppToday();
-          const haveItems = new Set(initial.map((it) => it.exam_id));
-          const needPlan = ex.filter((e) => !haveItems.has(e.id));
-          const needSync = ex.filter((e) =>
-            initial.some((it) => it.exam_id === e.id && it.status === "pending" && String(it.date).slice(0, 10) < real)
-          );
-          const needIds = [...new Set([...needPlan.map((e) => e.id), ...needSync.map((e) => e.id)])];
-          if (needIds.length) await ensureSeasonPlan({ data: { examIds: needIds } }).catch(() => null);
-          if (!alive) return;
-          await reloadItems();
-        })();
-      } catch {
-        if (alive) setLoading(false);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [reloadItems]);
 
   const upcoming = useMemo(
     () =>
@@ -86,7 +48,6 @@ export function useTodayPlan() {
   const cal = useMemo(() => buildCalendarFromItems(items, exams, topics, today), [items, exams, topics, today]);
   const dayAll = cal.days.get(today) || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
 
-  // Apply the exam filter to the combined day.
   const day = useMemo(() => {
     if (!filter) return dayAll;
     const keep = (arr) => arr.filter((it) => it.exam && filter.has(it.exam.id));
@@ -107,15 +68,15 @@ export function useTodayPlan() {
 
   const markDone = useCallback(
     async (itemId) => {
-      setItems((prev) => prev.map((it) => (it.id === itemId ? { ...it, status: "done" } : it)));
+      patchItem(itemId, { status: "done", completed_at: new Date().toISOString() });
       try {
         await markItemDone({ data: { itemId } });
       } catch {
-        await reloadItems();
+        await invalidateItems();
         toast.error("Could not mark that done.");
       }
     },
-    [reloadItems]
+    [invalidateItems, patchItem]
   );
 
   const startRebalance = useCallback(
@@ -140,7 +101,7 @@ export function useTodayPlan() {
     setBusy(true);
     try {
       await applyRebalance({ data: { changeId: preview.changeId } });
-      await reloadItems();
+      await invalidateItems();
       setPreviewOpen(false);
       toast("Plan rebalanced.", {
         duration: 15000,
@@ -149,7 +110,7 @@ export function useTodayPlan() {
           onClick: async () => {
             try {
               await undoRebalance({ data: { changeId: preview.changeId } });
-              await reloadItems();
+              await invalidateItems();
               toast.success("Rebalance undone.");
             } catch {
               toast.error("Could not undo.");
@@ -162,7 +123,7 @@ export function useTodayPlan() {
     } finally {
       setBusy(false);
     }
-  }, [preview, reloadItems]);
+  }, [preview, invalidateItems]);
 
   const cancelPreview = useCallback(async () => {
     if (preview?.changeId) await cancelRebalance({ data: { changeId: preview.changeId } }).catch(() => {});
@@ -170,18 +131,25 @@ export function useTodayPlan() {
     setPreview(null);
   }, [preview]);
 
-  const toggleExam = useCallback((id) =>
-    setFilter((prev) => {
-      if (!prev) return new Set([id]);
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next.size === 0 ? null : next;
-    }), []);
+  const toggleExam = useCallback(
+    (id) =>
+      setFilter((prev) => {
+        if (!prev) return new Set([id]);
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next.size === 0 ? null : next;
+      }),
+    []
+  );
 
   return {
     today,
-    loading,
+    loading: !fetchedAt && (status === "loading" || status === "retrying"),
+    retrying: status === "retrying" && !fetchedAt,
+    loadError: status === "error",
+    error,
+    refetch,
     exam,
     upcoming,
     topics,

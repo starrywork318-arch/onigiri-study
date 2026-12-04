@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, Brain, CalendarRange, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
+import { AlertCircle, ArrowRight, Brain, CalendarRange, Loader2, MessageSquareQuote, Sparkles, Timer } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
 import DayView from "@/components/season/DayView";
@@ -68,7 +68,20 @@ function TodayPage() {
         <DevTodayControl />
       </div>
 
-      {plan.loading ? (
+      {plan.loadError ? (
+        <div className="mt-6 rounded-[26px] border border-rose-200 bg-rose-50 px-6 py-12 text-center">
+          <AlertCircle className="mx-auto h-6 w-6 text-rose-500" strokeWidth={1.8} />
+          <h2 className="mt-3 font-heading text-[20px] font-semibold text-[#1E2A24]">Couldn't load</h2>
+          <p className="mx-auto mt-1.5 max-w-md text-[12.5px] leading-relaxed text-[#6B6A60]">
+            {plan.error || "A list call failed. Your data is still safe."}
+          </p>
+          <button type="button" onClick={() => plan.refetch()} className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#2E4739] px-4 py-2 text-[12px] font-semibold text-[#FBF7F0]">Try again</button>
+        </div>
+      ) : plan.retrying ? (
+        <div className="mt-6 flex items-center gap-2 text-[13px] text-[#8A867C]">
+          <Loader2 className="h-4 w-4 animate-spin" /> Couldn't load, retrying…
+        </div>
+      ) : plan.loading ? (
         <div className="mt-6 grid gap-5 lg:grid-cols-[1.45fr_1fr]">
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
           <div className="h-[420px] animate-pulse rounded-[26px] border border-[#E2D8C7] bg-white/70" />
