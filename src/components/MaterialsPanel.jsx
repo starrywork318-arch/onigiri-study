@@ -5,6 +5,16 @@ import { asList } from "@/lib/list";
 import { compressImage } from "@/lib/compress";
 import { analyseMaterials } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import MaterialSection from "@/components/MaterialSection";
 import { toast } from "sonner";
 
@@ -20,6 +30,7 @@ export default function MaterialsPanel({ examId, onChanged }) {
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(null); // "notes" | "past_paper"
   const [busyId, setBusyId] = useState(null);
+  const [confirmTarget, setConfirmTarget] = useState(null);
 
   const reload = useCallback(async () => {
     if (!examId) return;
@@ -154,15 +165,19 @@ export default function MaterialsPanel({ examId, onChanged }) {
     }
   };
 
-  const remove = async (material) => {
-    if (!window.confirm(`Delete “${material.file_name}”?`)) return;
+  const remove = (material) => setConfirmTarget(material);
+
+  const doDelete = async (material) => {
+    setConfirmTarget(null);
     setBusyId(material.id);
+    setMaterials((prev) => prev.filter((m) => m.id !== material.id));
     try {
       await base44.entities.Material.delete(material.id);
-      reload();
-      onChanged?.();
       toast.success("File removed.");
+      onChanged?.();
+      reload();
     } catch {
+      await reload();
       toast.error("Could not remove that file.");
     } finally {
       setBusyId(null);
@@ -267,6 +282,26 @@ export default function MaterialsPanel({ examId, onChanged }) {
           </p>
         </div>
       </SheetContent>
+
+      <AlertDialog open={Boolean(confirmTarget)} onOpenChange={(open) => { if (!open) setConfirmTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{confirmTarget?.file_name}”?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the file from your materials. Any topics already extracted from it are kept.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => confirmTarget && doDelete(confirmTarget)}
+              className="bg-[#2E4739] text-[#FBF7F0] hover:bg-[#243a2e]"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sheet>
   );
 }
