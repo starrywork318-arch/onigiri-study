@@ -269,6 +269,34 @@ export function applyRecheck(topic, rating, fromISO = todayISO()) {
   };
 }
 
+// Skim-path re-verification. applyRecheck only lets elapsed time affect the
+// outcome when a topic already has FSRS state; on a first-ever skim it seeded
+// stability from the rating alone, so two tiers sharing a rating (e.g. 30- and
+// 90-day, both "hard") always collapsed to the same schedule. applySkimRecheck
+// instead seeds a baseline "good" review state when there is no prior state,
+// then runs the REAL elapsed days through fsrsReview — so every recency tier
+// produces a distinct stability and recheck date. Only the skim path uses this;
+// quiz and teach-it keep calling applyRecheck unchanged. Returns the same shape
+// as applyRecheck so callers don't change how they use the result.
+export function applySkimRecheck(topic, lastRevisedDate, fromISO = todayISO()) {
+  const s = Number(topic.stability);
+  const d = Number(topic.difficulty);
+  const hasState = Number.isFinite(s) && s > 0 && Number.isFinite(d);
+  const elapsed = lastRevisedDate ? daysSince(lastRevisedDate, fromISO) : null;
+  const rating = recencyTier(elapsed).rating;
+  const state = hasState ? { s, d } : { s: initStability(3), d: initDifficulty(3) };
+  const next = fsrsReview(state, rating, elapsed ?? 0);
+  const interval = nextInterval(next.s);
+  const recheckCount = (Number(topic.recheck_count) || 0) + 1;
+  return {
+    stability: Number(next.s.toFixed(4)),
+    difficulty: Number(next.d.toFixed(4)),
+    recheck_count: recheckCount,
+    recheck_at: addDaysISO(fromISO, interval),
+    verified_at: new Date(`${fromISO}T00:00:00Z`).toISOString(),
+  };
+}
+
 // --- Combined plan across a whole exam season -------------------------------
 // Merges every upcoming exam's today-block into one list, weighting each
 // topic by how soon its exam is, and separates anything due for re-verification.

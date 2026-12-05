@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
-import { applyRecheck, dropLevel, buildSchedule, daysUntil, daysSince, recencyTier, todayISO } from "@/lib/scheduler";
+import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, daysSince, recencyTier, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
@@ -875,24 +875,29 @@ export const selfRateTopic = createServerFn({ method: "POST" })
     let rating;
     let nextLevel;
     let method;
+    let recheck;
     if (data.level === "never") {
       rating = 1;
       nextLevel = "never";
       method = "self";
+      recheck = applyRecheck(topic, rating);
     } else if (data.level === "skimmed") {
+      // Skim uses its own recheck so elapsed recency always shapes the schedule,
+      // even on a first skim. The nominal recency rating is still logged below.
       const days = data.lastRevisedDate ? daysSince(data.lastRevisedDate) : null;
       rating = recencyTier(days).rating;
       nextLevel = "skimmed";
       method = "skim";
+      recheck = applySkimRecheck(topic, data.lastRevisedDate);
     } else {
       if (!data.rating) throw new Error("Confidence rating is required for recall/teach.");
       rating = Number(data.rating);
       nextLevel = data.level;
       method = "self";
+      recheck = applyRecheck(topic, rating);
     }
     const patch = { familiarity: nextLevel, verification_method: method };
     if (data.level === "skimmed" && data.lastRevisedDate) patch.last_revised_date = data.lastRevisedDate;
-    const recheck = applyRecheck(topic, rating);
     await base44.entities.Topic.update(topic.id, { ...patch, ...recheck });
     await base44.entities.VerificationEvent.create({
       exam_id: topic.exam_id,
