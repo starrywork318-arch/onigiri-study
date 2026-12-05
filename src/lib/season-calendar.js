@@ -194,6 +194,9 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
     return { item_id: it.id, topic, exam, kind, originalKind: it.kind, manual: Boolean(it.manual), heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
   };
   for (const it of items) {
+    // Skip orphan items whose Topic was deleted: they can't be studied, so they
+    // must not count toward Must/Optional totals or render as a row.
+    if (!topicById.has(it.topic_id)) continue;
     const d = String(it.date).slice(0, 10);
     // Done → completed; pending on a day that has passed → missed (appToday-aware,
     // so the dev simulate-today control works without server mutation); else its kind.
