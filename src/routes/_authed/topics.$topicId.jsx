@@ -58,7 +58,7 @@ function TopicPage() {
   }
 
   const { topic, exam } = state;
-  const meta = FAMILIARITY_META[topic.familiarity] || FAMILIARITY_META.never;
+  const meta = FAMILIARITY_META[topic.familiarity] || FAMILIARITY_META.unknown;
 
   return (
     <div className="mx-auto w-full max-w-4xl px-5 py-8 md:px-8 md:py-12">

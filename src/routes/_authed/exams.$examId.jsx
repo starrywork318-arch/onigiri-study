@@ -40,7 +40,7 @@ function ExamPage() {
         title,
         frequency: 0,
         source: "manual",
-        familiarity: "never",
+        familiarity: "unknown",
         verification_method: "none",
       });
       setNewTopic("");

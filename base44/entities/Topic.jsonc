@@ -69,18 +69,21 @@
     "familiarity": {
       "type": "string",
       "enum": [
+        "unknown",
         "never",
         "skimmed",
         "recall",
         "teach"
       ],
       "enumColors": [
+        "gray",
         "red",
         "yellow",
         "blue",
         "green"
       ],
-      "default": "never"
+      "default": "unknown",
+      "description": "Unknown = not yet assessed (ranked by frequency only). The other levels are explicit user assessments."
     },
     "last_revised_date": {
       "type": "string",

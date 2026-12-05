@@ -171,7 +171,7 @@ async function findOrCreateHeading(base44, examId, title, cache) {
       exam_id: examId,
       title: String(title).trim().slice(0, 180),
       is_heading: true,
-      familiarity: "never",
+      familiarity: "unknown",
       verification_method: "none",
       frequency: 0,
       source: "manual",
@@ -319,7 +319,7 @@ export const reviewSuggestion = createServerFn({ method: "POST" })
       exam_id: sug.exam_id,
       parent_id: headingId || null,
       title: (data.title?.trim() || sug.topic_title).slice(0, 180),
-      familiarity: "never",
+      familiarity: "unknown",
       verification_method: "none",
       frequency: 0,
       source: "notes",
@@ -364,7 +364,7 @@ export const reviewAllSuggestions = createServerFn({ method: "POST" })
         exam_id: sug.exam_id,
         parent_id: headingId || null,
         title: sug.topic_title.slice(0, 180),
-        familiarity: "never",
+        familiarity: "unknown",
         verification_method: "none",
         frequency: 0,
         source: "notes",
@@ -437,7 +437,7 @@ export const createTopicFromUnmatched = createServerFn({ method: "POST" })
       exam_id: u.exam_id,
       parent_id: headingId || null,
       title: u.question_text.slice(0, 180),
-      familiarity: "never",
+      familiarity: "unknown",
       verification_method: "none",
       frequency: 0,
       source: "past_paper",
@@ -863,7 +863,7 @@ export const selfRateTopic = createServerFn({ method: "POST" })
   .validator(
     z.object({
       topicId: z.string().min(1),
-      level: z.enum(["never", "skimmed", "recall", "teach"]),
+      level: z.enum(["never", "skimmed", "recall", "teach", "unknown"]),
       rating: z.number().int().min(1).max(4).optional(),
       lastRevisedDate: z.string().max(10).optional(),
     })
@@ -871,7 +871,17 @@ export const selfRateTopic = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const topic = await base44.entities.Topic.get(data.topicId);
-    const before = topic.familiarity || "never";
+    const before = topic.familiarity || "unknown";
+    if (data.level === "unknown") {
+      // Clear the assessment: no familiarity rating, no re-verification scheduled.
+      await base44.entities.Topic.update(topic.id, {
+        familiarity: "unknown",
+        verification_method: "none",
+        recheck_at: null,
+        verified_at: null,
+      });
+      return { ok: true, familiarity: "unknown", recheck_at: null };
+    }
     let rating;
     let nextLevel;
     let method;
@@ -1037,7 +1047,7 @@ export const subdivideTopic = createServerFn({ method: "POST" })
       key_terms: item.key_terms,
       frequency: isHeading ? 0 : share,
       source: topic.source || "manual",
-      familiarity: "never",
+      familiarity: "unknown",
       verification_method: "none",
       parent_id: parentId,
     }));

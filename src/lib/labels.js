@@ -44,6 +44,7 @@ export const LABEL_GROUPS = [
     id: "fam",
     label: "Familiarity levels",
     items: [
+      { key: "fam.unknown", default: "Unknown" },
       { key: "fam.teach", default: "Can teach it" },
       { key: "fam.recall", default: "Can recall it" },
       { key: "fam.skimmed", default: "Skimmed only" },

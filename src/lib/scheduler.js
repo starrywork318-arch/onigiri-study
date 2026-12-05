@@ -1,8 +1,9 @@
 import { initStability, initDifficulty, nextInterval, review as fsrsReview } from "@/lib/fsrs";
 
-export const FAMILIARITY_LEVELS = ["never", "skimmed", "recall", "teach"];
+export const FAMILIARITY_LEVELS = ["unknown", "never", "skimmed", "recall", "teach"];
 
 export const FAMILIARITY_META = {
+  unknown: { label: "Unknown", short: "Unknown", hint: "Not assessed yet — ranked by frequency only" },
   teach: { label: "Can teach it", short: "Teach", hint: "Verified by explaining it to an AI learner" },
   recall: { label: "Can recall it", short: "Recall", hint: "Verified by 40 short-answer questions" },
   skimmed: { label: "Skimmed only", short: "Skimmed", hint: "Scored by how recently you revised it" },
@@ -81,7 +82,8 @@ export function recencyTier(days) {
 
 // How much of the topic the student already holds, 0 = nothing, 1 = can teach it.
 export function masteryFor(topic, fromISO = todayISO()) {
-  const level = topic?.familiarity || "never";
+  const level = topic?.familiarity || "unknown";
+  if (level === "unknown") return 0.5;
   if (level === "teach") return 0.88;
   if (level === "recall") return 0.62;
   if (level === "skimmed") {
@@ -108,6 +110,9 @@ export function priorityFor(topic, maxFrequency, fromISO = todayISO()) {
   if (mp === "high") return 100;
   if (mp === "medium") return 20;
   if (mp === "low") return 0.01;
+  // Unknown: rank by frequency only — familiarity is excluded entirely, so the
+  // topic is neither pushed up (like Never) nor held back (like Teach).
+  if (topic?.familiarity === "unknown") return importanceFor(topic?.frequency, maxFrequency);
   const mastery = masteryFor(topic, fromISO);
   return importanceFor(topic?.frequency, maxFrequency) * (1.15 - mastery);
 }

@@ -31,7 +31,7 @@ export default function SetFamiliarityScreen({ examId }) {
       </Link>
       <h1 className="mt-2 font-heading text-[28px] font-semibold text-[#1E2A24]">Set familiarity</h1>
       <p className="mt-1 text-[13px] text-[#6B6A60]">
-        Set each subtopic’s level and your confidence — it feeds the FSRS rating directly. Unset topics stay “never heard of it”. You can reopen this any time.
+        Set each subtopic’s level and your confidence — it feeds the FSRS rating directly. Unset topics show as “Unknown” (ranked by frequency only). You can reopen this any time.
       </p>
 
       <div className="mt-6 space-y-6">

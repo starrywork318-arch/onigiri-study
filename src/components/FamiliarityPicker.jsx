@@ -4,6 +4,7 @@ import { daysSince, recencyTier } from "@/lib/scheduler";
 import { toast } from "sonner";
 
 const LEVELS = [
+  { id: "unknown", label: "Unknown", hint: "Not assessed — ranked by frequency only." },
   { id: "never", label: "Never heard of it", hint: "Maps to Again (rating 1)." },
   { id: "skimmed", label: "Skimmed", hint: "Recency-based — pick when you last revised it." },
   { id: "recall", label: "Can recall it", hint: "Pick your confidence." },
@@ -27,6 +28,7 @@ export default function FamiliarityPicker({ topic, onSaved, onTest }) {
   const [saving, setSaving] = useState(false);
 
   const canSave =
+    level === "unknown" ||
     level === "never" ||
     (level === "skimmed" && date) ||
     ((level === "recall" || level === "teach") && rating != null);
@@ -43,7 +45,11 @@ export default function FamiliarityPicker({ topic, onSaved, onTest }) {
           lastRevisedDate: level === "skimmed" ? date : undefined,
         },
       });
-      toast.success(`Set to “${level}” · rating ${r.rating} · re-check ${r.recheck_at || "—"}.`);
+      toast.success(
+        level === "unknown"
+          ? "Set to Unknown — frequency-only ranking."
+          : `Set to “${level}” · rating ${r.rating} · re-check ${r.recheck_at || "—"}.`
+      );
       onSaved?.();
       setLevel(null);
       setRating(null);

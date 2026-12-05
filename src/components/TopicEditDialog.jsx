@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { useLabels } from "@/lib/LabelsContext";
 
 const FAMILIARITY_OPTIONS = [
+  ["unknown", "fam.unknown"],
   ["never", "fam.never"],
   ["skimmed", "fam.skimmed"],
   ["recall", "fam.recall"],

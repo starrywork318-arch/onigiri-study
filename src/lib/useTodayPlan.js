@@ -136,7 +136,7 @@ export function useTodayPlan() {
         title: name,
         source: "manual",
         is_heading: false,
-        familiarity: "never",
+        familiarity: "unknown",
         verification_method: "none",
       });
       const item = await base44.entities.ScheduledItem.create({
