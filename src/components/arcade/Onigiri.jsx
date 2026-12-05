@@ -1,11 +1,51 @@
-// Cute onigiri (rice ball) mascot for the study companion, replacing the old
-// Pac-Man graphic. Pure SVG — no external images. Idle animation is a gentle
-// bob plus an occasional blink; both are disabled under prefers-reduced-motion
-// via the .onigiri-anim rule in index.css. Same props/size as the old component,
-// so the Companion's state wiring (idle / focusing / alldone) is unchanged.
-//
-// The `bg` prop is accepted for signature compatibility with the old PacMan
-// component but is not used — the onigiri has no background-coloured cutout.
+// Pixel-art onigiri mascot for the study companion, replacing the old Pac-Man
+// graphic. Built from a 14x14 grid of 1px cells (shapeRendering="crispEdges"),
+// echoing the app icon: a rice-ball triangle with a nori band, dark outline,
+// two pixel eyes, cheeks in the brand terracotta, and a tiny mouth. Idle motion
+// is a gentle bob plus an opacity blink; both are disabled under
+// prefers-reduced-motion via the .onigiri-anim rule in index.css. Same
+// props/size as the old component, so the Companion's idle/focusing/alldone
+// state wiring is unchanged. The unused `bg` prop keeps signature compat.
+
+const COLS = 14;
+const ROWS = 14;
+const RICE = "#FBF3E3";
+const NORI = "#2E4739"; // also the outline colour, matching the app's green
+const DARK = "#1E2A24";
+const CHEEK = "#E2705A";
+
+// Point-up triangle silhouette: 2-cell tip widening to full width by row 6,
+// flat full base through row 13.
+const SHAPE = (() => {
+  const g = Array.from({ length: ROWS }, () => Array(COLS).fill(false));
+  const widthAt = (r) => (r <= 5 ? 2 + r * 2 : 14);
+  for (let r = 0; r < ROWS; r++) {
+    const w = widthAt(r);
+    const start = Math.floor((COLS - w) / 2);
+    for (let c = 0; c < w; c++) g[r][start + c] = true;
+  }
+  return g;
+})();
+
+const isInterior = (r, c) =>
+  SHAPE[r][c] &&
+  [[r - 1, c], [r + 1, c], [r, c - 1], [r, c + 1]].every(
+    ([rr, cc]) => rr >= 0 && rr < ROWS && cc >= 0 && cc < COLS && SHAPE[rr][cc]
+  );
+
+// Silhouette (outline) rects + interior fill rects (rice vs nori band).
+const SILHOUETTE = [];
+const FILL = [];
+for (let r = 0; r < ROWS; r++) {
+  for (let c = 0; c < COLS; c++) {
+    if (!SHAPE[r][c]) continue;
+    SILHOUETTE.push({ x: c, y: r });
+    if (isInterior(r, c)) {
+      const nori = r >= 7 && r <= 8 && c >= 1 && c <= 12;
+      FILL.push({ x: c, y: r, fill: nori ? NORI : RICE });
+    }
+  }
+}
 
 export default function Onigiri({ state = "idle", size = 40, bg }) {
   const offline = state === "offline";
@@ -21,47 +61,36 @@ export default function Onigiri({ state = "idle", size = 40, bg }) {
       role="img"
       aria-label="Onigiri study companion"
     >
-      <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full" aria-hidden="true">
-        {/* rice body — rounded triangle */}
-        <path
-          d="M50 7 C 59 7 65 16 71 31 L 89 76 C 92 87 84 93 73 93 L 27 93 C 16 93 8 87 11 76 L 29 31 C 35 16 41 7 50 7 Z"
-          fill="#FBF3E3"
-          stroke="#E6D8B8"
-          strokeWidth="2.5"
-        />
-        {/* nori (seaweed) strip wrapping the bottom */}
-        <path d="M30 77 C 36 73 64 73 70 77 L 70 93 L 30 93 Z" fill="#2E4739" />
-        <path d="M30 77 C 36 73 64 73 70 77" fill="none" stroke="#202E25" strokeWidth="1" />
-        {/* blush */}
-        <circle cx="33" cy="56" r="4.5" fill="#F4A6B8" opacity="0.65" />
-        <circle cx="67" cy="56" r="4.5" fill="#F4A6B8" opacity="0.65" />
+      <svg viewBox={`0 0 ${COLS} ${ROWS}`} className="absolute inset-0 h-full w-full" aria-hidden="true" shapeRendering="crispEdges">
+        {SILHOUETTE.map((c, i) => (
+          <rect key={`s${i}`} x={c.x} y={c.y} width={1} height={1} fill={NORI} />
+        ))}
+        {FILL.map((c, i) => (
+          <rect key={`f${i}`} x={c.x} y={c.y} width={1} height={1} fill={c.fill} />
+        ))}
+        {/* cheeks */}
+        <rect x={3} y={6} width={1} height={1} fill={CHEEK} />
+        <rect x={10} y={6} width={1} height={1} fill={CHEEK} />
+        {/* mouth */}
+        {happy ? (
+          <rect x={6} y={6} width={2} height={1} fill={DARK} />
+        ) : (
+          <rect x={6} y={6} width={1} height={1} fill={DARK} />
+        )}
         {/* eyes (blink) */}
-        <g
-          className="onigiri-anim"
-          style={{ animation: blink || undefined, transformBox: "fill-box", transformOrigin: "center" }}
-        >
+        <g className="onigiri-anim" style={{ animation: blink || undefined }}>
           {happy ? (
             <>
-              <path d="M36 50 Q40 46 44 50" fill="none" stroke="#1E2A24" strokeWidth="2.4" strokeLinecap="round" />
-              <path d="M56 50 Q60 46 64 50" fill="none" stroke="#1E2A24" strokeWidth="2.4" strokeLinecap="round" />
+              <rect x={3} y={5} width={2} height={1} fill={DARK} />
+              <rect x={9} y={5} width={2} height={1} fill={DARK} />
             </>
           ) : (
             <>
-              <ellipse cx="40" cy="50" rx="3.3" ry="5" fill="#1E2A24" />
-              <ellipse cx="60" cy="50" rx="3.3" ry="5" fill="#1E2A24" />
-              <circle cx="41.2" cy="48.5" r="1" fill="#FFFFFF" opacity="0.9" />
-              <circle cx="61.2" cy="48.5" r="1" fill="#FFFFFF" opacity="0.9" />
+              <rect x={4} y={5} width={1} height={1} fill={DARK} />
+              <rect x={9} y={5} width={1} height={1} fill={DARK} />
             </>
           )}
         </g>
-        {/* mouth */}
-        {happy ? (
-          <path d="M43 63 Q50 70 57 63" fill="none" stroke="#1E2A24" strokeWidth="2.2" strokeLinecap="round" />
-        ) : focusing ? (
-          <ellipse cx="50" cy="64" rx="2.6" ry="1.8" fill="#9a4a36" />
-        ) : (
-          <path d="M46 64 Q50 61.5 54 64" fill="none" stroke="#1E2A24" strokeWidth="2" strokeLinecap="round" />
-        )}
       </svg>
     </div>
   );
