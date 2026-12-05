@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { ChevronDown, ChevronUp, Play, Square, RefreshCw, Check, Loader2, AlertCircle } from "lucide-react";
+import { ChevronDown, ChevronUp, Play, Square, RefreshCw, Check, Loader2, AlertCircle, Sparkles } from "lucide-react";
 import { startFocus, endFocus, getActiveFocus, focusStats, FOCUS_MILESTONES } from "@/lib/arcade/focus-fns";
 import { getTodayChecklist, setItemStatus } from "@/lib/companion-fns";
 import { quoteForDate, randomQuote } from "@/lib/arcade/quotes";
 import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
+import { useTodayPlan } from "@/lib/useTodayPlan";
+import ExamFilter from "@/components/ExamFilter";
+import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
 import PacMan from "@/components/arcade/PacMan";
 
 // Earth-toned palette matching the Onigiri site theme (no arcade yellow/navy).
@@ -23,12 +26,49 @@ function fmt(ms) {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+// One labeled sub-section inside an exam group. Keeps the Companion's existing
+// checkbox / strikethrough row style — only the grouping is new.
+function SubSection({ label, items, onToggle }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div className="mt-2 first:mt-0">
+      <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#A9A296]">{label} · {items.length}</p>
+      <ul className="mt-1 space-y-1">
+        {items.map((it) => (
+          <li key={it.item_id} className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onToggle(it.item_id, !it.done)}
+              aria-label={it.done ? "Mark not done" : "Mark done"}
+              className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
+                it.done
+                  ? "border-[#2E4739] bg-[#2E4739] text-[#FBF7F0]"
+                  : "border-[#D8CFBE] text-transparent hover:border-[#2E4739] hover:bg-[#E8F0E9] hover:text-[#2E4739]"
+              }`}
+            >
+              <Check className="h-2.5 w-2.5" strokeWidth={3} />
+            </button>
+            <span className={`flex-1 truncate text-[12px] ${it.done ? "text-[#A9A296] line-through" : "text-[#1E2A24]"}`}>
+              {it.title}
+            </span>
+            {it.kind === "recheck" && !it.done && (
+              <span className="shrink-0 rounded-full border border-[#E2D8C7] bg-[#FBF7F0] px-1.5 py-0.5 text-[9px] font-medium text-[#8A867C]">re</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 // Study companion card, restyled to the Onigiri site theme (cream card, green
 // primary, serif headings, earth-toned accents). The Pac-Man mascot stays as a
-// small nod to the feature name. Logic is unchanged: the backend is the
-// authoritative source for the active session, the checklist reuses the same
-// ScheduledItem records as the planner, and same-browser cross-tab sync uses
-// a BroadcastChannel (sender never receives its own message).
+// small nod to the feature name. Focus session logic is unchanged: the backend
+// is the authoritative source for the active session. The checklist reuses the
+// same ScheduledItem records as the planner (via getTodayChecklist), and the
+// missed-items / rebalance flow + exam filter reuse useTodayPlan so they stay
+// identical to the Today page. Same-browser cross-tab sync uses a
+// BroadcastChannel (sender never receives its own message).
 export default function Companion() {
   const fns = useRef({});
   fns.current.start = useServerFn(startFocus);
@@ -37,6 +77,12 @@ export default function Companion() {
   fns.current.getStats = useServerFn(focusStats);
   fns.current.getChecklist = useServerFn(getTodayChecklist);
   fns.current.setItem = useServerFn(setItemStatus);
+
+  // Reuses the Today page's machinery for the exam list + colours, missed count
+  // and the rebalance preview/apply flow. The checklist items themselves still
+  // come from getTodayChecklist (which keeps each item's kind + done state, so
+  // strikethrough stays inside its Must/Re-verify/Optional section).
+  const plan = useTodayPlan();
 
   const [expanded, setExpanded] = useState(false);
   const [startTs, setStartTs] = useState(null);
@@ -47,6 +93,7 @@ export default function Companion() {
   const pendingDate = useRef(null);
   const retryTimer = useRef(null);
   const [quote, setQuote] = useState(null);
+  const [quoteDate, setQuoteDate] = useState(localToday());
   const [seen, setSeen] = useState([]);
   const [busy, setBusy] = useState(false);
 
@@ -122,6 +169,7 @@ export default function Companion() {
     const q = quoteForDate(today);
     setQuote(q);
     setSeen([q.index]);
+    setQuoteDate(today);
     const tick = setInterval(() => setNow(Date.now()), 500);
     const onVis = () => {
       if (document.visibilityState === "visible") {
@@ -141,7 +189,8 @@ export default function Companion() {
   useEffect(() => {
     const t = setInterval(() => {
       const nt = localToday();
-      if (nt !== (checklist?.date || localToday())) {
+      if (nt !== quoteDate) {
+        setQuoteDate(nt);
         refreshChecklist(nt);
         const q = quoteForDate(nt);
         setQuote(q);
@@ -149,11 +198,13 @@ export default function Companion() {
       }
     }, 60000);
     return () => clearInterval(t);
-  }, [checklist?.date, refreshChecklist]);
+  }, [quoteDate, refreshChecklist]);
 
   // Same-browser cross-tab sync: react to focus / checklist changes from other
   // tabs by restoring from the backend. The sender never receives its own
-  // message, so there is no self-loop or duplicate request.
+  // message, so there is no self-loop or duplicate request. (useTodayPlan also
+  // listens for "checklist" to refresh the shared study cache behind the missed
+  // count + rebalance flow.)
   useEffect(() => {
     return onSyncEvent((ev) => {
       if (ev?.type === "focus") {
@@ -227,6 +278,16 @@ export default function Companion() {
   const cl = checklist || { groups: [], total: 0, done: 0, completion: 0, date: null };
   const allDone = checklist && checklist.total > 0 && checklist.done === checklist.total;
   const pmState = startTs ? "focusing" : allDone ? "alldone" : "idle";
+
+  // Group today's items by exam, then split each exam into Must / Re-verify /
+  // Optional sub-sections. The exam filter (shared with Today via useTodayPlan)
+  // narrows the visible groups.
+  const visibleGroups = (checklist?.groups || []).filter((g) => !plan.filter || plan.filter.has(g.exam_id));
+  const sectionsFor = (g) => ({
+    must: g.items.filter((i) => i.kind === "must"),
+    recheck: g.items.filter((i) => i.kind === "recheck"),
+    optional: g.items.filter((i) => i.kind === "optional"),
+  });
 
   return (
     <div className="mx-auto w-full max-w-sm px-3 py-6">
@@ -307,7 +368,40 @@ export default function Companion() {
               </div>
             </div>
 
-            {/* Today's checklist */}
+            {/* Missed-items banner — same logic + flow as the Today page */}
+            {plan.missedCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-700" strokeWidth={1.9} />
+                <p className="text-[11.5px] text-amber-800">
+                  Missed {plan.missedCount} item{plan.missedCount === 1 ? "" : "s"} over {plan.missedDays.size} day
+                  {plan.missedDays.size === 1 ? "" : "s"}. Rebalance?
+                </p>
+                <button
+                  type="button"
+                  onClick={() => plan.startRebalance("auto-banner")}
+                  disabled={plan.busy}
+                  className="ml-auto rounded-full bg-[#2E4739] px-2.5 py-1 text-[11px] font-semibold text-[#FBF7F0] disabled:opacity-50"
+                >
+                  Rebalance
+                </button>
+              </div>
+            )}
+
+            {/* Exam filter — same chips as Today / Season */}
+            {plan.upcoming?.length > 0 && (
+              <div>
+                <p className="label-tiny mb-1.5">Exam</p>
+                <ExamFilter
+                  exams={plan.upcoming}
+                  colors={plan.colors}
+                  filter={plan.filter}
+                  onToggleExam={plan.toggleExam}
+                  onAll={plan.clearFilter}
+                />
+              </div>
+            )}
+
+            {/* Today's checklist — Must / Re-verify / Optional within each exam */}
             <div>
               <div className="flex items-center justify-between">
                 <p className="label-tiny">Today · {cl.date || localToday()}</p>
@@ -337,40 +431,26 @@ export default function Companion() {
                   </button>
                 </div>
               )}
-              {checklist && cl.groups.length === 0 && (
+              {checklist && visibleGroups.length === 0 && (
                 <p className="mt-3 text-center text-[12px] text-[#8A867C]">Nothing scheduled today. Enjoy the breather.</p>
               )}
-              {checklist && cl.groups.length > 0 && (
+              {checklist && visibleGroups.length > 0 && (
                 <div className="mt-3 space-y-2.5">
-                  {cl.groups.map((g) => (
-                    <div key={g.exam_id} className="rounded-xl border border-[#E6DCCB] bg-[#FFFDF9] p-2.5">
-                      <p className="truncate font-heading text-[12.5px] font-semibold text-[#1E2A24]">{g.exam_name}</p>
-                      <ul className="mt-1.5 space-y-1.5">
-                        {g.items.map((it) => (
-                          <li key={it.item_id} className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => toggle(it.item_id, !it.done)}
-                              aria-label={it.done ? "Mark not done" : "Mark done"}
-                              className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border transition-colors ${
-                                it.done
-                                  ? "border-[#2E4739] bg-[#2E4739] text-[#FBF7F0]"
-                                  : "border-[#D8CFBE] text-transparent hover:border-[#2E4739] hover:bg-[#E8F0E9] hover:text-[#2E4739]"
-                              }`}
-                            >
-                              <Check className="h-2.5 w-2.5" strokeWidth={3} />
-                            </button>
-                            <span className={`flex-1 truncate text-[12px] ${it.done ? "text-[#A9A296] line-through" : "text-[#1E2A24]"}`}>
-                              {it.title}
-                            </span>
-                            {it.kind === "recheck" && !it.done && (
-                              <span className="shrink-0 rounded-full border border-[#E2D8C7] bg-[#FBF7F0] px-1.5 py-0.5 text-[9px] font-medium text-[#8A867C]">re</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
+                  {visibleGroups.map((g) => {
+                    const s = sectionsFor(g);
+                    const color = plan.colors?.get(g.exam_id) || "#2E4739";
+                    return (
+                      <div key={g.exam_id} className="rounded-xl border border-[#E6DCCB] bg-[#FFFDF9] p-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
+                          <p className="truncate font-heading text-[12.5px] font-semibold text-[#1E2A24]">{g.exam_name}</p>
+                        </div>
+                        <SubSection label="Must" items={s.must} onToggle={toggle} />
+                        <SubSection label="Re-verify" items={s.recheck} onToggle={toggle} />
+                        <SubSection label="Optional" items={s.optional} onToggle={toggle} />
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -395,6 +475,16 @@ export default function Companion() {
           </div>
         )}
       </div>
+
+      <RebalancePreviewDialog
+        open={plan.previewOpen}
+        onOpenChange={(o) => {
+          if (!o) plan.cancelPreview();
+        }}
+        preview={plan.preview}
+        onApply={plan.applyPreview}
+        applying={plan.busy}
+      />
     </div>
   );
 }
