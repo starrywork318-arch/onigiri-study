@@ -1,15 +1,7 @@
 import { useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { daysSince, formatLongDate, applyRecheck } from "@/lib/scheduler";
+import { daysSince, formatLongDate, applyRecheck, recencyTier } from "@/lib/scheduler";
 import { toast } from "sonner";
-
-function recencyTier(days) {
-  if (days == null) return { label: "No date given", detail: "Pick the last time you looked at it." };
-  if (days <= 7) return { label: "Revised this week", detail: "Still warm — treated as your strongest skim." };
-  if (days <= 30) return { label: "Revised this month", detail: "Fading, but the shape is still there." };
-  if (days <= 90) return { label: "Revised this term", detail: "Needs a proper pass soon." };
-  return { label: "Distant memory", detail: "Treated almost like a new topic." };
-}
 
 export default function SkimPanel({ topic, onVerified }) {
   const [date, setDate] = useState(topic.last_revised_date || "");
@@ -30,7 +22,7 @@ export default function SkimPanel({ topic, onVerified }) {
         last_revised_date: date,
         familiarity: alreadyStronger ? topic.familiarity : "skimmed",
         verification_method: alreadyStronger ? topic.verification_method : "skim",
-        ...(alreadyStronger ? {} : applyRecheck(topic, 2)),
+        ...(alreadyStronger ? {} : applyRecheck(topic, tier.rating)),
       });
       toast.success("Revision date saved — the schedule has been re-weighted.");
       onVerified?.();

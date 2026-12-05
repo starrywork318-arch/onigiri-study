@@ -63,6 +63,22 @@ export function daysSince(dateISO, fromISO = todayISO()) {
   return Math.max(0, Math.round((now - past) / 86400000));
 }
 
+// Skim-recency: maps days-since-last-revised to the FSRS rating AND the label/
+// detail the user sees. One source of truth shared by SkimPanel, FamiliarityPicker
+// and selfRateTopic, so the tier shown in the UI and the rating actually applied
+// to FSRS can never diverge. Boundaries are the existing 7/30/90-day tiers:
+//   <=7 days  -> rating 3 (good)  — still warm, strongest skim
+//   <=30 days -> rating 2 (hard)
+//   <=90 days -> rating 2 (hard)  — kept as its own case so it can be tuned later
+//   >90 days or no date -> rating 1 (again)
+export function recencyTier(days) {
+  if (days == null) return { tier: "none", label: "No date given", detail: "Pick the last time you looked at it.", rating: 1 };
+  if (days <= 7) return { tier: "week", label: "Revised this week", detail: "Still warm — treated as your strongest skim.", rating: 3 };
+  if (days <= 30) return { tier: "month", label: "Revised this month", detail: "Fading, but the shape is still there.", rating: 2 };
+  if (days <= 90) return { tier: "term", label: "Revised this term", detail: "Needs a proper pass soon.", rating: 2 };
+  return { tier: "distant", label: "Distant memory", detail: "Treated almost like a new topic.", rating: 1 };
+}
+
 // How much of the topic the student already holds, 0 = nothing, 1 = can teach it.
 export function masteryFor(topic, fromISO = todayISO()) {
   const level = topic?.familiarity || "never";

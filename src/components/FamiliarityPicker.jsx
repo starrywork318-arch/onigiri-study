@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { selfRateTopic } from "@/lib/study-fns";
-import { daysSince } from "@/lib/scheduler";
+import { daysSince, recencyTier } from "@/lib/scheduler";
 import { toast } from "sonner";
 
 const LEVELS = [
@@ -16,14 +16,6 @@ const CONFIDENCE = [
   { id: 3, label: "Good", hint: "I know it, but it takes effort." },
   { id: 4, label: "Easy", hint: "I could explain this without hesitation." },
 ];
-
-function recencyLabel(days) {
-  if (days == null) return "Pick the date you last revised it.";
-  if (days <= 7) return "Revised this week — strongest skim.";
-  if (days <= 30) return "Revised this month — fading.";
-  if (days <= 90) return "Revised this term — needs a pass soon.";
-  return "Distant memory — almost like new.";
-}
 
 // Reusable self-rate picker. The user's own again/hard/good/easy choice is
 // passed straight into FSRS as the rating (1/2/3/4). "Not sure" hands off to
@@ -63,6 +55,7 @@ export default function FamiliarityPicker({ topic, onSaved, onTest }) {
   };
 
   const days = date ? daysSince(date) : null;
+  const tier = recencyTier(days);
 
   return (
     <div className="rounded-[22px] border border-[#E2D8C7] bg-white">
@@ -101,7 +94,7 @@ export default function FamiliarityPicker({ topic, onSaved, onTest }) {
               className="mt-1 w-full rounded-xl border border-[#E2D8C7] bg-white px-3 py-2 text-[12.5px] outline-none focus:border-[#2E4739]"
             />
             <p className="mt-1.5 text-[11px] text-[#6B6A60]">
-              {recencyLabel(days)}
+              {tier.label}
               {days != null && <span className="font-mono text-[10px] text-[#A9A296]"> · {days} day{days === 1 ? "" : "s"} ago</span>}
             </p>
           </div>

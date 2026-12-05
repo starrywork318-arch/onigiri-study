@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
-import { applyRecheck, dropLevel, buildSchedule, daysUntil, todayISO } from "@/lib/scheduler";
+import { applyRecheck, dropLevel, buildSchedule, daysUntil, daysSince, recencyTier, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
@@ -880,7 +880,8 @@ export const selfRateTopic = createServerFn({ method: "POST" })
       nextLevel = "never";
       method = "self";
     } else if (data.level === "skimmed") {
-      rating = 2;
+      const days = data.lastRevisedDate ? daysSince(data.lastRevisedDate) : null;
+      rating = recencyTier(days).rating;
       nextLevel = "skimmed";
       method = "skim";
     } else {
