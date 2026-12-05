@@ -12,6 +12,7 @@ import {
 } from "@/lib/study-fns";
 import { useStudyData } from "@/lib/study-cache";
 import { setItemStatus } from "@/lib/companion-fns";
+import { useTodayAlternates } from "@/lib/today-alternates";
 import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 import { toast } from "sonner";
 
@@ -49,20 +50,31 @@ export function useTodayPlan() {
 
   const cal = useMemo(() => buildCalendarFromItems(items, exams, topics, today), [items, exams, topics, today]);
   const dayAll = cal.days.get(today) || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
+  const { alternates, setAlternate, restoreAlternate, reloadAlternates } = useTodayAlternates(today);
+  const topicById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
 
+  // Apply user-chosen alternate topics to AI-recommended must (and completed)
+  // slots. The slot count is unchanged — only the displayed topic is swapped,
+  // and the original AI recommendation is preserved on the slot for restore.
   const day = useMemo(() => {
-    if (!filter) return dayAll;
-    const keep = (arr) => arr.filter((it) => it.exam && filter.has(it.exam.id));
+    const keep = filter ? (arr) => arr.filter((it) => it.exam && filter.has(it.exam.id)) : (arr) => arr;
+    const sub = (arr) =>
+      arr.map((it) => {
+        const alt = it.item_id ? alternates.get(it.item_id) : null;
+        if (!alt) return it;
+        const altTopic = topicById.get(alt.alternate_topic_id);
+        return altTopic ? { ...it, topic: altTopic, alternateOf: { originalTopic: it.topic, alt } } : it;
+      });
     return {
       ...dayAll,
-      must: keep(dayAll.must),
+      must: sub(keep(dayAll.must)),
       optional: keep(dayAll.optional),
       recheck: keep(dayAll.recheck),
-      completed: keep(dayAll.completed),
+      completed: sub(keep(dayAll.completed)),
       missed: keep(dayAll.missed),
-      papers: dayAll.papers.filter((p) => filter.has(p.id)),
+      papers: filter ? dayAll.papers.filter((p) => filter.has(p.id)) : dayAll.papers,
     };
-  }, [dayAll, filter]);
+  }, [dayAll, filter, alternates, topicById]);
 
   const missed = useMemo(() => missedItems(items, today), [items, today]);
   const missedCount = missed.length;
@@ -185,6 +197,9 @@ export function useTodayPlan() {
     colors: cal.colors,
     markDone,
     setDone,
+    setAlternate,
+    restoreAlternate,
+    reloadAlternates,
     missedCount,
     missedDays,
     filter,

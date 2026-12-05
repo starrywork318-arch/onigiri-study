@@ -1,0 +1,75 @@
+{
+  "name": "TopicAlternate",
+  "type": "object",
+  "properties": {
+    "slot_key": {
+      "type": "string",
+      "description": "Stable key for the Today Must-Study slot being substituted. For AI-recommended must items this is the ScheduledItem id."
+    },
+    "date": {
+      "type": "string",
+      "format": "date",
+      "description": "The study day this alternate applies to (YYYY-MM-DD)"
+    },
+    "exam_id": {
+      "type": "string",
+      "description": "Exam the original and alternate topics belong to"
+    },
+    "original_topic_id": {
+      "type": "string",
+      "description": "The AI-recommended topic this alternate replaces. Kept so the original can be restored."
+    },
+    "alternate_topic_id": {
+      "type": "string",
+      "description": "The user-chosen topic shown in place of the original"
+    }
+  },
+  "required": [
+    "slot_key",
+    "date",
+    "exam_id",
+    "original_topic_id",
+    "alternate_topic_id"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

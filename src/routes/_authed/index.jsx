@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle, ChevronDown, Info, Loader2, Play, Sparkles } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
@@ -12,6 +12,8 @@ import { Label, useLabels } from "@/lib/LabelsContext";
 import EditableText from "@/components/EditableText";
 import FocusTimer from "@/components/arcade/FocusTimer";
 import SisyphusProgress from "@/components/today/SisyphusProgress";
+import AlternatePickerDialog from "@/components/today/AlternatePickerDialog";
+import { alternateCandidates } from "@/lib/today-alternates";
 
 export const Route = createFileRoute("/_authed/")({
   ssr: false,
@@ -40,6 +42,41 @@ function TodayPage() {
   const total = mustPending.length + completed.length;
   const done = completed.length;
   const progress = total ? done / total : 0;
+
+  // Alternate-topic picker for AI-recommended Must-Study slots. usedTopicIds
+  // blocks duplicates and already-completed topics; candidates come from the
+  // same exam at similar urgency (priorityFor). The choice persists via
+  // plan.setAlternate and survives refresh.
+  const [pickerItem, setPickerItem] = useState(null);
+  const usedTopicIds = useMemo(() => {
+    const s = new Set();
+    for (const it of [...mustPending, ...completed, ...optional]) {
+      if (it.topic) s.add(it.topic.id);
+      if (it.alternateOf) s.add(it.alternateOf.originalTopic.id);
+    }
+    return s;
+  }, [mustPending, completed, optional]);
+  const pickerOriginal = pickerItem?.alternateOf?.originalTopic || pickerItem?.topic;
+  const pickerCandidates = pickerItem && pickerOriginal ? alternateCandidates(pickerOriginal, plan.topics, usedTopicIds) : [];
+  const openSwap = (item) => setPickerItem(item);
+  const closeSwap = () => setPickerItem(null);
+  const onPickAlternate = async (topicId) => {
+    if (!pickerItem || !pickerOriginal || !pickerItem.item_id) {
+      closeSwap();
+      return;
+    }
+    await plan.setAlternate({
+      slotKey: pickerItem.item_id,
+      date: today,
+      examId: pickerItem.exam?.id || pickerOriginal.exam_id,
+      originalTopicId: pickerOriginal.id,
+      alternateTopicId: topicId,
+    });
+    closeSwap();
+  };
+  const onRestoreAlternate = (item) => {
+    if (item.item_id) plan.restoreAlternate(item.item_id);
+  };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-5 py-8 md:px-8 md:py-12">
@@ -180,6 +217,8 @@ function TodayPage() {
                       item={item}
                       color={colorFor(item.exam)}
                       onToggle={plan.setDone}
+                      onSwap={item.kind === "must" && !item.manual ? openSwap : undefined}
+                      onRestore={item.kind === "must" && !item.manual ? onRestoreAlternate : undefined}
                     />
                   ))}
                   {completed.length > 0 && (
@@ -323,6 +362,22 @@ function TodayPage() {
           )}
         </>
       )}
+
+      <AlternatePickerDialog
+        open={!!pickerItem}
+        onOpenChange={(o) => {
+          if (!o) closeSwap();
+        }}
+        originalTopic={pickerOriginal}
+        candidates={pickerCandidates}
+        color={pickerItem ? colorFor(pickerItem.exam) : "#2E4739"}
+        onPick={onPickAlternate}
+        onRestore={pickerItem?.alternateOf ? () => {
+          onRestoreAlternate(pickerItem);
+          closeSwap();
+        } : undefined}
+        hasAlternate={!!pickerItem?.alternateOf}
+      />
 
       <RebalancePreviewDialog
         open={plan.previewOpen}
