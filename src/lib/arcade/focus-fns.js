@@ -32,14 +32,39 @@ export function rewardFor(minutes, interrupted) {
   return reward;
 }
 
+// A single focus session should never run unbounded. Sessions past this cutoff
+// are treated as abandoned: when ended they are capped at the max and flagged
+// interrupted (no reward); when found still active by start/getActive they are
+// auto-closed as interrupted so they can't keep accruing or block a fresh start.
+const MAX_SESSION_MINUTES = 360; // 6 hours
+
+// Returns the user's active session if it is still within the cutoff, otherwise
+// closes it as interrupted (capped duration, no reward) and returns null.
+async function closeStaleActiveSession(base44) {
+  const existing = asList(await base44.entities.FocusSession.filter({ active: true }));
+  if (!existing.length) return null;
+  const s = existing[0];
+  const startedAt = s.started_at ? new Date(s.started_at).getTime() : Date.now();
+  const minutes = Math.max(0, Math.round((Date.now() - startedAt) / 60000));
+  if (minutes <= MAX_SESSION_MINUTES) return s;
+  await base44.entities.FocusSession.update(s.id, {
+    active: false,
+    ended_at: new Date().toISOString(),
+    duration_minutes: MAX_SESSION_MINUTES,
+    interrupted: true,
+    reward: "none",
+  });
+  return null;
+}
+
 // Start (or rejoin) the user's single active session. `started` is true when a
 // new session was created, false when an existing active session was returned.
 export const startFocus = createServerFn({ method: "POST" })
   .middleware([requireUser])
   .handler(async ({ context }) => {
     const base44 = context.getBase44();
-    const existing = asList(await base44.entities.FocusSession.filter({ active: true }));
-    if (existing.length) return { session: existing[0], started: false };
+    const valid = await closeStaleActiveSession(base44);
+    if (valid) return { session: valid, started: false };
     const now = new Date().toISOString();
     const session = await base44.entities.FocusSession.create({
       active: true,
@@ -59,8 +84,8 @@ export const getActiveFocus = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .handler(async ({ context }) => {
     const base44 = context.getBase44();
-    const existing = asList(await base44.entities.FocusSession.filter({ active: true }));
-    return { session: existing[0] || null };
+    const valid = await closeStaleActiveSession(base44);
+    return { session: valid || null };
   });
 
 // Stop the active session. Duration is computed from the server's started_at
@@ -74,17 +99,19 @@ export const endFocus = createServerFn({ method: "POST" })
     if (!existing.length) return { session: null, reward: "none", minutes: 0 };
     const s = existing[0];
     const startedAt = s.started_at ? new Date(s.started_at).getTime() : Date.now();
-    const minutes = Math.max(0, Math.round((Date.now() - startedAt) / 60000));
-    const interrupted = false;
-    const reward = rewardFor(minutes, interrupted);
+    const elapsedMin = Math.max(0, Math.round((Date.now() - startedAt) / 60000));
+    const overMax = elapsedMin > MAX_SESSION_MINUTES;
+    const counted = overMax ? MAX_SESSION_MINUTES : elapsedMin;
+    const interrupted = overMax;
+    const reward = rewardFor(counted, interrupted);
     const updated = await base44.entities.FocusSession.update(s.id, {
       active: false,
       ended_at: new Date().toISOString(),
-      duration_minutes: minutes,
+      duration_minutes: counted,
       interrupted,
       reward,
     });
-    return { session: updated, reward, minutes };
+    return { session: updated, reward, minutes: counted };
   });
 
 export const listFocusSessions = createServerFn({ method: "GET" })
