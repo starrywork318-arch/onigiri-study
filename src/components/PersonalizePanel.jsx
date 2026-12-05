@@ -25,7 +25,7 @@ export default function PersonalizeButton() {
         <button
           type="button"
           title="Personalize labels"
-          className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
+          className="flex items-center gap-1.5 rounded-xl border border-[#E2D8C7] bg-white/60 px-2.5 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:border-[#2E4739] hover:bg-[#F1EADF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40"
         >
           <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} />
           <span className="hidden sm:inline">Personalize</span>

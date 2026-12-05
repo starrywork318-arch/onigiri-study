@@ -31,6 +31,20 @@ const NAV = [
   { to: "/progress", key: "progress", icon: LineChart },
 ];
 
+// Primary study navigation: a compact, tab-like segmented control, visually
+// distinct from the secondary icon tiles. Active = filled pill; hover = lift.
+const tabBase =
+  "flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40";
+const tabIdle = "text-[#5B5A54] hover:bg-white/70 hover:text-[#1E2A24]";
+const tabActive = "bg-[#2E4739] text-[#FBF7F0] hover:bg-[#2E4739] hover:text-[#FBF7F0]";
+
+// Secondary navigation: rounded icon tiles (squared corners, soft surface) so
+// Personalize / Adventure / Companion read as a distinct utility group.
+const tileBase =
+  "flex items-center gap-1.5 rounded-xl border bg-white/60 px-2.5 py-1.5 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40";
+const tileIdle = "border-[#E2D8C7] text-[#5B5A54] hover:border-[#2E4739] hover:bg-[#F1EADF]";
+const tileActive = "border-[#2E4739] bg-[#E8F0E9] text-[#2E4739] hover:border-[#2E4739] hover:bg-[#E8F0E9]";
+
 export default function Layout({ children }) {
   const { logout } = useAuth();
   const { editMode, toggleEdit } = useTextOverride();
@@ -38,48 +52,58 @@ export default function Layout({ children }) {
   return (
     <div className="min-h-screen bg-[#FBF7F0]">
       <header className="sticky top-0 z-30 border-b border-[#E7DECD] bg-[#FBF7F0]/85 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-5 md:px-8">
+        <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-5 md:px-8">
           <Mark />
-          <nav className="hidden items-center gap-1 md:flex">
+          {/* Primary study navigation — tab-like segmented control (desktop) */}
+          <nav
+            aria-label="Study navigation"
+            className="hidden items-center gap-0.5 rounded-full bg-[#F1EADF] p-1 md:flex"
+          >
             {NAV.map((item) => (
               <Link
                 key={item.to}
                 to={item.to}
                 activeOptions={{ exact: item.to === "/" }}
-                className="flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF] hover:text-[#1E2A24]"
-                activeProps={{ className: "bg-[#2E4739] text-[#FBF7F0] hover:bg-[#2E4739] hover:text-[#FBF7F0]" }}
+                className={`${tabBase} ${tabIdle}`}
+                activeProps={{ className: `${tabBase} ${tabActive}` }}
               >
                 <item.icon className="h-4 w-4" strokeWidth={1.8} />
                 <Label k={`nav.${item.key}`} className="max-w-[150px]" />
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-1.5">
-            <PersonalizeButton />
-            <Link
-              to="/arcade"
-              className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
-              title="Study Adventure"
-            >
-              <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span className="hidden sm:inline">Adventure</span>
-            </Link>
-            <Link
-              to="/companion"
-              className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
-              title="Study Companion"
-            >
-              <Ghost className="h-3.5 w-3.5" strokeWidth={1.8} />
-              <span className="hidden sm:inline">Companion</span>
-            </Link>
+          {/* Right cluster: secondary icon-tile group, then account utility */}
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <div aria-label="Tools" className="flex items-center gap-1.5">
+              <PersonalizeButton />
+              <Link
+                to="/arcade"
+                title="Study Adventure"
+                className={`${tileBase} ${tileIdle}`}
+                activeProps={{ className: `${tileBase} ${tileActive}` }}
+              >
+                <Gamepad2 className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <span className="hidden sm:inline">Adventure</span>
+              </Link>
+              <Link
+                to="/companion"
+                title="Study Companion"
+                className={`${tileBase} ${tileIdle}`}
+                activeProps={{ className: `${tileBase} ${tileActive}` }}
+              >
+                <Ghost className="h-3.5 w-3.5" strokeWidth={1.8} />
+                <span className="hidden sm:inline">Companion</span>
+              </Link>
+            </div>
+            <div className="hidden h-7 w-px bg-[#E2D8C7] sm:block" />
             <button
               type="button"
               onClick={toggleEdit}
               aria-pressed={editMode}
               className={
                 editMode
-                  ? "flex items-center gap-1.5 rounded-full border border-[#E2705A] bg-[#E2705A] px-3 py-1.5 text-[12px] font-semibold text-white transition-colors"
-                  : "flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
+                  ? "flex items-center gap-1.5 rounded-full border border-[#E2705A] bg-[#E2705A] px-3 py-1.5 text-[12px] font-semibold text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40"
+                  : "flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40"
               }
             >
               <Pencil className="h-3.5 w-3.5" strokeWidth={1.8} />
@@ -88,23 +112,27 @@ export default function Layout({ children }) {
             <button
               type="button"
               onClick={() => logout()}
-            className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF]"
-          >
+              className="flex items-center gap-1.5 rounded-full border border-[#E2D8C7] px-3 py-1.5 text-[12px] font-medium text-[#5B5A54] transition-colors hover:bg-[#F1EADF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2E4739]/40"
+            >
               <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
               <span className="hidden sm:inline">
-              <EditableText id="layout.signout">Sign out</EditableText>
-            </span>
+                <EditableText id="layout.signout">Sign out</EditableText>
+              </span>
             </button>
           </div>
         </div>
-        <nav className="flex items-center gap-1 overflow-x-auto px-4 pb-2 md:hidden">
+        {/* Mobile: primary study navigation as a scrollable segmented tab row */}
+        <nav
+          aria-label="Study navigation"
+          className="mx-3 mb-2 flex items-center gap-0.5 overflow-x-auto rounded-full bg-[#F1EADF] p-1 md:hidden"
+        >
           {NAV.map((item) => (
             <Link
               key={item.to}
               to={item.to}
               activeOptions={{ exact: item.to === "/" }}
-              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium text-[#5B5A54]"
-              activeProps={{ className: "bg-[#2E4739] text-[#FBF7F0]" }}
+              className={`${tabBase} ${tabIdle} whitespace-nowrap`}
+              activeProps={{ className: `${tabBase} ${tabActive} whitespace-nowrap` }}
             >
               <item.icon className="h-3.5 w-3.5" strokeWidth={1.8} />
               <Label k={`nav.${item.key}`} className="max-w-[120px]" />

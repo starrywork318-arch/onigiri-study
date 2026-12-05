@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2 } from "lucide-react";
 import { useArcadeState } from "@/lib/arcade/arcade-state";
@@ -11,15 +11,19 @@ import ProgressionPanel from "@/components/arcade/ProgressionPanel";
 
 export default function StudyAdventure() {
   const arcade = useArcadeState();
-  const getStats = useServerFn(focusStats);
-  const getSessions = useServerFn(listFocusSessions);
+  // Hold the server-fn references in a ref so the load effect doesn't re-fire
+  // on every render (useServerFn returns a new identity each render, which would
+  // otherwise loop: effect → setState → re-render → new identity → effect again).
+  const fns = useRef({});
+  fns.current.getStats = useServerFn(focusStats);
+  fns.current.getSessions = useServerFn(listFocusSessions);
   const [stats, setStats] = useState({ todayMinutes: 0, bestUninterrupted: 0, unlocked: [], totalSessions: 0 });
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     try {
-      const [st, se] = await Promise.all([getStats({ data: {} }), getSessions({ data: { limit: 20 } })]);
+      const [st, se] = await Promise.all([fns.current.getStats({ data: {} }), fns.current.getSessions({ data: { limit: 20 } })]);
       setStats(st);
       setSessions(se.items || []);
     } catch {
@@ -27,7 +31,7 @@ export default function StudyAdventure() {
     } finally {
       setLoading(false);
     }
-  }, [getStats, getSessions]);
+  }, []);
 
   useEffect(() => {
     refresh();
