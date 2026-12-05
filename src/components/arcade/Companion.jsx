@@ -8,7 +8,7 @@ import { broadcastSync, onSyncEvent } from "@/lib/arcade/sync";
 import { useTodayPlan } from "@/lib/useTodayPlan";
 import ExamFilter from "@/components/ExamFilter";
 import RebalancePreviewDialog from "@/components/season/RebalancePreviewDialog";
-import PacMan from "@/components/arcade/PacMan";
+import Onigiri from "@/components/arcade/Onigiri";
 
 // Earth-toned palette matching the Onigiri site theme (no arcade yellow/navy).
 const DOTS = ["#2E4739", "#E2705A", "#C99A2E", "#6B8FA8"];
@@ -293,7 +293,7 @@ export default function Companion() {
     <div className="mx-auto w-full max-w-sm px-3 py-6">
       <div className="card-craft p-5">
         <div className="flex items-center gap-3">
-          <PacMan state={pmState} size={30} bg="#FFFFFF" />
+          <Onigiri state={pmState} size={30} />
           <div className="flex-1">
             <p className="label-tiny">Study Companion</p>
             <p className="font-mono text-3xl font-bold tabular-nums text-[#1E2A24]">
