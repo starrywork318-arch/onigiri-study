@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { FileText, FolderOpen, ScrollText } from "lucide-react";
+import { FileText, FolderOpen, RefreshCw, ScrollText } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
-import { useMaterialsData } from "@/lib/study-cache";
+import { useMaterialsData, useStudyData } from "@/lib/study-cache";
 import { compressImage } from "@/lib/compress";
 import {
   addExtractionSource,
@@ -15,6 +15,7 @@ import {
   deletePastPaper,
   importDriveFiles,
   clusterUnmatched,
+  reviewPastPaperMatch,
 } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -34,6 +35,7 @@ import ExtractionSourcesSection from "@/components/ExtractionSourcesSection";
 import InstructionsPanel from "@/components/InstructionsPanel";
 import SuggestionReview from "@/components/SuggestionReview";
 import UnmatchedQuestions from "@/components/UnmatchedQuestions";
+import PastPaperEvidence from "@/components/PastPaperEvidence";
 import BaselinePrompt from "@/components/BaselinePrompt";
 import DrivePicker from "@/components/DrivePicker";
 import ReliableSourcesSection from "@/components/ReliableSourcesSection";
@@ -49,10 +51,13 @@ async function sha256(file) {
 export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 }) {
   const [open, setOpen] = useState(false);
   const { t } = useLabels();
+  const { topics: allTopics } = useStudyData();
+  const topics = allTopics.filter((topic) => topic.exam_id === examId);
   const {
     materials: rawMaterials,
     suggestions,
     unmatched,
+    matches,
     status,
     fetchedAt,
     reload: invalidate,
@@ -73,6 +78,8 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [baselineOpen, setBaselineOpen] = useState(false);
   const [drivePicker, setDrivePicker] = useState(null);
   const [clustering, setClustering] = useState(false);
+  const [reprocessingAll, setReprocessingAll] = useState(false);
+  const [reviewingMatchId, setReviewingMatchId] = useState(null);
 
   const reload = invalidate;
 
@@ -143,19 +150,57 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     }
   };
 
-  const runPaperParse = async (material) => {
+  const runPaperParse = async (material, { quiet = false } = {}) => {
     setBusyId(material.id);
     try {
       const result = await analysePastPaper({ data: { materialId: material.id, examId } });
-      await reload();
-      onChanged?.();
-      toast.success(`Past paper parsed: ${result.matched} matched, ${result.unmatched} unmatched.`);
+      if (!quiet) {
+        await reload();
+        onChanged?.();
+        toast.success(`Past paper parsed: ${result.matched} accepted, ${result.review} to review, ${result.unmatched} unmatched.`);
+      }
+      return true;
     } catch {
       await base44.entities.Material.update(material.id, { parse_status: "failed", parse_note: "Could not read this file." }).catch(() => {});
-      await reload();
-      toast.error(`Could not parse ${material.file_name}.`);
+      if (!quiet) {
+        await reload();
+        toast.error(`Could not parse ${material.file_name}.`);
+      }
+      return false;
     } finally {
       setBusyId(null);
+    }
+  };
+
+  const reprocessAllPapers = async () => {
+    if (reprocessingAll || !papers.length) return;
+    setReprocessingAll(true);
+    let completed = 0;
+    try {
+      for (const paper of papers) {
+        if (await runPaperParse(paper, { quiet: true })) completed += 1;
+      }
+      await reload();
+      onChanged?.();
+      const failed = papers.length - completed;
+      if (failed) toast.error(`Reprocessed ${completed} of ${papers.length} past papers.`, { description: `${failed} could not be read; retry those papers individually.` });
+      else toast.success(`Reprocessed all ${completed} past papers.`);
+    } finally {
+      setReprocessingAll(false);
+    }
+  };
+
+  const onReviewMatch = async (matchId, action) => {
+    setReviewingMatchId(matchId);
+    try {
+      await reviewPastPaperMatch({ data: { matchId, action } });
+      await reload();
+      onChanged?.();
+      toast.success(action === "accept" ? "Match accepted; topic frequency updated." : "Match rejected.");
+    } catch {
+      toast.error("Could not update that question match.");
+    } finally {
+      setReviewingMatchId(null);
     }
   };
 
@@ -609,11 +654,35 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   onReparse={reparse}
                   onRemove={remove}
                   onSetType={setType}
+                  headerAction={papers.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={reprocessAllPapers}
+                      disabled={reprocessingAll || Boolean(busyId) || Boolean(uploading) || Boolean(reviewingMatchId)}
+                      className="ml-1 inline-flex items-center gap-1 rounded-full border border-[#E2D8C7] bg-white px-2.5 py-1 text-[10px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${reprocessingAll ? "animate-spin" : ""}`} />
+                      {reprocessingAll ? "Reprocessing…" : "Reprocess all"}
+                    </button>
+                  )}
+                  globalBusy={reprocessingAll || Boolean(reviewingMatchId)}
+                />
+
+                <PastPaperEvidence
+                  matches={matches}
+                  materials={papers}
+                  topics={topics}
+                  onReview={onReviewMatch}
+                  reviewingId={reviewingMatchId}
+                  reviewingDisabled={Boolean(busyId) || reprocessingAll}
                 />
 
                 {pendingUnmatched.length > 0 && (
                   <UnmatchedQuestions
-                    questions={pendingUnmatched}
+                    questions={pendingUnmatched.map((question) => ({
+                      ...question,
+                      material_name: papers.find((paper) => paper.id === question.material_id)?.file_name,
+                    }))}
                     onCreate={onCreateFromUnmatched}
                     onCluster={onClusterUnmatched}
                     clustering={clustering}

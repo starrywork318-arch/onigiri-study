@@ -19,6 +19,8 @@ export default function MaterialSection({
   onReparse,
   onRemove,
   onSetType,
+  headerAction,
+  globalBusy = false,
 }) {
   const ref = useRef(null);
 
@@ -29,6 +31,7 @@ export default function MaterialSection({
           <Icon className="h-3.5 w-3.5 text-[#8A867C]" strokeWidth={1.9} />
           <h3 className="min-w-0 font-heading text-[15px] font-semibold text-[#1E2A24]">{title}</h3>
           <span className="font-mono text-[10px] text-[#B9AE9B]">{files.length}</span>
+          {headerAction}
         </div>
         {showUpload && (
           <>
@@ -78,7 +81,7 @@ export default function MaterialSection({
             <MaterialRow
               key={material.id}
               material={material}
-              busy={busyId === material.id}
+              busy={busyId === material.id || globalBusy}
               dupHashes={dupHashes}
               onView={onView}
               onReparse={onReparse}

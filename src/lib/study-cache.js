@@ -236,7 +236,7 @@ export function useStudyData() {
 }
 
 // --- materials store (Materials panel) --------------------------------------
-let matStore = { materials: [], suggestions: [], unmatched: [], status: "loading", error: null, fetchedAt: 0 };
+let matStore = { materials: [], suggestions: [], unmatched: [], matches: [], status: "loading", error: null, fetchedAt: 0 };
 let matSnapshot = { ...matStore };
 const matSubs = new Set();
 function matCommit() {
@@ -245,15 +245,17 @@ function matCommit() {
 }
 let matLoading = null;
 async function fetchMaterials() {
-  const [m, s, u] = await Promise.all([
+  const [m, s, u, matches] = await Promise.all([
     base44.entities.Material.list({ sort: "-created_date", limit: 500 }),
     base44.entities.TopicSuggestion.list({ limit: 500 }),
     base44.entities.UnmatchedQuestion.list({ limit: 500 }),
+    base44.entities.PastPaperMatch.list({ limit: 1000 }),
   ]);
   matStore = {
     materials: asList(m),
     suggestions: asList(s),
     unmatched: asList(u),
+    matches: asList(matches),
     status: "ready",
     error: null,
     fetchedAt: Date.now(),
@@ -313,6 +315,7 @@ export function useMaterialsData(examId) {
     materials: forExam(snap.materials),
     suggestions: forExam(snap.suggestions),
     unmatched: forExam(snap.unmatched),
+    matches: forExam(snap.matches),
     status: snap.status,
     error: snap.error,
     fetchedAt: snap.fetchedAt,

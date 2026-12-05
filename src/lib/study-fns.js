@@ -6,6 +6,12 @@ import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, da
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
+import {
+  buildPaperCountRows,
+  deriveTopicFrequencyUpdates,
+  prepareQuestionTopicMatches,
+  prepareUnmatchedQuestions,
+} from "@/lib/past-paper-matches";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -84,16 +90,28 @@ const PAST_PAPER_SCHEMA = {
       type: "array",
       items: {
         type: "object",
-        properties: { topic_id: { type: "string" }, count: { type: "number" } },
-        required: ["topic_id", "count"],
+        properties: {
+          topic_id: { type: "string" },
+          question_ref: { type: "string", maxLength: 120 },
+          page_number: { type: "number", minimum: 1 },
+          question_text: { type: "string", maxLength: 1000 },
+          evidence: { type: "string", maxLength: 1000 },
+          confidence: { type: "number", minimum: 0, maximum: 1 },
+        },
+        required: ["topic_id", "question_ref", "page_number", "question_text", "evidence", "confidence"],
       },
     },
     unmatched: {
       type: "array",
       items: {
         type: "object",
-        properties: { question: { type: "string" } },
-        required: ["question"],
+        properties: {
+          question_ref: { type: "string", maxLength: 120 },
+          page_number: { type: "number", minimum: 1 },
+          question_text: { type: "string", maxLength: 1000 },
+          evidence: { type: "string", maxLength: 1000 },
+        },
+        required: ["question_ref", "page_number", "question_text", "evidence"],
       },
     },
   },
@@ -143,19 +161,40 @@ async function recalcFrequencies(base44, examId) {
   const subtopics = topics.filter((t) => !t.is_heading && !t.frequency_manual);
   if (!subtopics.length) return;
   const counts = asList(await base44.entities.TopicPaperCount.filter({ exam_id: examId }));
-  const sumByTopic = {};
-  counts.forEach((c) => {
-    sumByTopic[c.topic_id] = (sumByTopic[c.topic_id] || 0) + (Number(c.count) || 0);
-  });
-  const updates = [];
-  for (const t of subtopics) {
-    const newF = sumByTopic[t.id] || 0;
-    if ((Number(t.frequency) || 0) !== newF) updates.push({ id: t.id, frequency: newF });
-  }
+  const updates = deriveTopicFrequencyUpdates(subtopics, counts);
   if (updates.length) await base44.entities.Topic.bulkUpdate(updates);
 }
 
 const normTitle = (s) => String(s || "").trim().toLowerCase();
+
+async function syncRowsByKey(entity, existingRows, nextRows, getKey) {
+  const existingByKey = new Map();
+  for (const row of existingRows) {
+    const key = getKey(row);
+    if (key && !existingByKey.has(key)) existingByKey.set(key, row);
+  }
+  const retainedIds = new Set();
+  const updates = [];
+  const creates = [];
+  for (const row of nextRows) {
+    const existing = existingByKey.get(getKey(row));
+    if (existing?.id) {
+      retainedIds.add(existing.id);
+      updates.push({ id: existing.id, ...row });
+    } else {
+      creates.push(row);
+    }
+  }
+  if (updates.length) await entity.bulkUpdate(updates);
+  if (creates.length) {
+    const created = asList(await entity.bulkCreate(creates));
+    created.forEach((row) => {
+      if (row.id) retainedIds.add(row.id);
+    });
+  }
+  const staleIds = existingRows.filter((row) => row.id && !retainedIds.has(row.id)).map((row) => row.id);
+  if (staleIds.length) await entity.deleteMany({ id: { $in: staleIds } });
+}
 
 async function findOrCreateHeading(base44, examId, title, cache) {
   const key = normTitle(title);
@@ -381,47 +420,121 @@ export const reviewAllSuggestions = createServerFn({ method: "POST" })
     return { count };
   });
 
-// Past papers only update frequency counts for existing topics and list unmatched
-// questions. They never create topics.
+// Past papers create auditable question/topic matches and list unmatched
+// questions. Only accepted matches contribute to frequency; papers never create topics.
 export const analysePastPaper = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ materialId: z.string().min(1), examId: z.string().min(1) }))
+  .validator(z.object({ materialId: z.string().min(1).max(200), examId: z.string().min(1).max(200) }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const exam = await base44.entities.Exam.get(data.examId);
     const material = await base44.entities.Material.get(data.materialId);
+    if (material.exam_id !== data.examId || material.kind !== "past_paper" || !material.file_uri) {
+      throw new Error("The selected material is not a past paper for this exam.");
+    }
+    if (Number(material.size) > 35 * 1024 * 1024) {
+      throw new Error("Past papers over 35 MB must be split before they can be analysed.");
+    }
     const topics = asList(await base44.entities.Topic.filter({ exam_id: data.examId }));
     const subtopics = topics.filter((t) => !t.is_heading);
-    const list = subtopics.map((s) => ({ id: s.id, title: s.title, summary: s.summary || "" }));
-    const prompt = `You analyse a past exam paper for a university student. The student already has study topics with ids. Do NOT create new topics. For each question theme in the paper, match it to an existing topic BY MEANING (return its id and how many questions test it). Any question that matches no existing topic goes in "unmatched".\nCourse: ${examLabel(exam)}.\nExisting topics:\n${list.map((s) => `- [${s.id}] ${s.title}${s.summary ? ` — ${s.summary}` : ""}`).join("\n") || "(none)"}`;
+    const list = subtopics.map((s) => ({ id: s.id, title: s.title, summary: s.summary || "", key_terms: s.key_terms || [] }));
+    const prompt = `You analyse a past exam paper for a university student. Do NOT create new topics. Return one entry for each independently assessable question or subpart; do not count a parent question again when its independently assessable subparts are listed. For each question/subpart, return its printed reference (including the section when numbering resets and the subpart, e.g. Q2(b)(ii)), 1-based PDF page number, exact question wording, and a short evidence explanation. Match it to every existing leaf topic it genuinely tests, allowing multiple topic matches only when each has direct supporting evidence. Return one match entry per question-reference/topic pair with a confidence from 0 to 1. Put each question/subpart with no genuine topic match in "unmatched". Do not infer a match from a passing mention, and do not include answers or mark-scheme content.\nCourse: ${examLabel(exam)}.\nExisting leaf topics:\n${list.map((s) => `- [${s.id}] ${s.title}${s.summary ? ` — ${s.summary}` : ""}${s.key_terms.length ? ` (key terms: ${s.key_terms.join(", ")})` : ""}`).join("\n") || "(none)"}`;
     const result = await base44.asServiceRole.integrations.Core.InvokeLLM({
       prompt,
       file_urls: [material.file_uri],
       response_json_schema: PAST_PAPER_SCHEMA,
     });
-    await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
-    const validIds = new Set(subtopics.map((s) => s.id));
-    const counts = [];
-    for (const m of Array.isArray(result?.matches) ? result.matches : []) {
-      if (m.topic_id && validIds.has(m.topic_id)) {
-        counts.push({ exam_id: data.examId, topic_id: m.topic_id, material_id: data.materialId, count: Math.max(1, Math.round(Number(m.count) || 1)) });
-      }
-    }
-    if (counts.length) await base44.entities.TopicPaperCount.bulkCreate(counts);
-    await base44.entities.UnmatchedQuestion.deleteMany({ material_id: data.materialId });
-    const unmatched = [];
-    for (const u of Array.isArray(result?.unmatched) ? result.unmatched : []) {
-      const q = String(u?.question || "").trim();
-      if (q) unmatched.push({ exam_id: data.examId, material_id: data.materialId, question_text: q.slice(0, 500), status: "pending" });
-    }
-    if (unmatched.length) await base44.entities.UnmatchedQuestion.bulkCreate(unmatched);
+
+    const validTopicIds = new Set(subtopics.map((topic) => topic.id));
+    const existingMatches = asList(await base44.entities.PastPaperMatch.filter({ material_id: data.materialId }));
+    const existingUnmatched = asList(await base44.entities.UnmatchedQuestion.filter({ material_id: data.materialId }));
+    const rawMatches = Array.isArray(result?.matches) ? result.matches : [];
+    const matches = prepareQuestionTopicMatches(rawMatches, {
+      examId: data.examId,
+      materialId: data.materialId,
+      validTopicIds,
+      existingMatches,
+    });
+    const matchedQuestionKeys = [...new Set(matches.map((match) => match.question_key))];
+    const invalidTopicQuestions = rawMatches
+      .filter((match) => !validTopicIds.has(String(match?.topic_id || "")))
+      .map((match) => ({
+        question_ref: match?.question_ref,
+        page_number: match?.page_number,
+        question_text: match?.question_text,
+        evidence: match?.evidence,
+      }));
+    const unmatched = prepareUnmatchedQuestions(result?.unmatched, {
+      examId: data.examId,
+      materialId: data.materialId,
+      existingQuestions: existingUnmatched,
+      matchedQuestionKeys,
+    });
+    const invalidUnmatched = prepareUnmatchedQuestions(invalidTopicQuestions, {
+      examId: data.examId,
+      materialId: data.materialId,
+      existingQuestions: existingUnmatched,
+      matchedQuestionKeys,
+    });
+    const unmatchedByKey = new Map([...unmatched, ...invalidUnmatched].map((question) => [question.question_key, question]));
+    const reconciledUnmatched = [...unmatchedByKey.values()];
+
+    await syncRowsByKey(
+      base44.entities.PastPaperMatch,
+      existingMatches,
+      matches,
+      (match) => `${match.question_key}\u0000${match.topic_id}`
+    );
+    const counts = buildPaperCountRows(matches, { examId: data.examId, materialId: data.materialId });
+    const existingCounts = asList(await base44.entities.TopicPaperCount.filter({ material_id: data.materialId }));
+    await syncRowsByKey(base44.entities.TopicPaperCount, existingCounts, counts, (count) => count.topic_id);
+    await syncRowsByKey(
+      base44.entities.UnmatchedQuestion,
+      existingUnmatched,
+      reconciledUnmatched,
+      (question) => question.question_key
+    );
     await recalcFrequencies(base44, data.examId);
     await base44.entities.Exam.update(data.examId, { past_paper_uri: material.file_uri }).catch(() => {});
     await base44.entities.Material.update(data.materialId, {
       parse_status: "parsed",
-      parse_note: `${counts.length} matched, ${unmatched.length} unmatched`,
+      parse_note: `${matches.filter((match) => match.review_status === "auto_accepted" || match.review_status === "accepted").length} accepted, ${matches.filter((match) => match.review_status === "pending").length} to review, ${reconciledUnmatched.length} unmatched`,
     });
-    return { matched: counts.length, unmatched: unmatched.length };
+    return {
+      matched: matches.filter((match) => match.review_status === "auto_accepted" || match.review_status === "accepted").length,
+      review: matches.filter((match) => match.review_status === "pending").length,
+      unmatched: reconciledUnmatched.length,
+    };
+  });
+
+export const reviewPastPaperMatch = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ matchId: z.string().min(1), action: z.enum(["accept", "reject"]) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const match = await base44.entities.PastPaperMatch.get(data.matchId);
+    if (match.review_status !== "pending") throw new Error("This match is no longer awaiting review.");
+
+    await base44.entities.PastPaperMatch.update(data.matchId, {
+      review_status: data.action === "accept" ? "accepted" : "rejected",
+    });
+    const matches = asList(await base44.entities.PastPaperMatch.filter({ material_id: match.material_id }));
+    const reviewedMatches = matches.map((item) =>
+      item.id === match.id
+        ? { ...item, review_status: data.action === "accept" ? "accepted" : "rejected" }
+        : item
+    );
+    const counts = buildPaperCountRows(reviewedMatches, { examId: match.exam_id, materialId: match.material_id });
+    const existingCounts = asList(await base44.entities.TopicPaperCount.filter({ material_id: match.material_id }));
+    await syncRowsByKey(base44.entities.TopicPaperCount, existingCounts, counts, (count) => count.topic_id);
+    await recalcFrequencies(base44, match.exam_id);
+    const unmatched = asList(await base44.entities.UnmatchedQuestion.filter({ material_id: match.material_id }));
+    const acceptedCount = reviewedMatches.filter((item) => item.review_status === "auto_accepted" || item.review_status === "accepted").length;
+    const pendingCount = reviewedMatches.filter((item) => item.review_status === "pending").length;
+    await base44.entities.Material.update(match.material_id, {
+      parse_note: `${acceptedCount} accepted, ${pendingCount} to review, ${unmatched.length} unmatched`,
+    });
+    return { review_status: data.action === "accept" ? "accepted" : "rejected" };
   });
 
 export const createTopicFromUnmatched = createServerFn({ method: "POST" })
@@ -568,6 +681,7 @@ export const removeSourceFile = createServerFn({ method: "POST" })
       if (topicIds.length) {
         await base44.entities.ScheduledItem.deleteMany({ topic_id: { $in: topicIds } });
         await base44.entities.TopicPaperCount.deleteMany({ topic_id: { $in: topicIds } });
+        await base44.entities.PastPaperMatch.deleteMany({ topic_id: { $in: topicIds } });
         await base44.entities.Topic.deleteMany({ id: { $in: topicIds } });
         deletedTopics = topicIds.length;
       }
@@ -1059,11 +1173,17 @@ export const subdivideTopic = createServerFn({ method: "POST" })
 
 export const deletePastPaper = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ materialId: z.string().min(1), examId: z.string().min(1) }))
+  .validator(z.object({ materialId: z.string().min(1).max(200), examId: z.string().min(1).max(200) }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    await base44.entities.Material.delete(data.materialId);
+    const material = await base44.entities.Material.get(data.materialId);
+    if (material.exam_id !== data.examId || material.kind !== "past_paper") {
+      throw new Error("The selected material is not a past paper for this exam.");
+    }
     await base44.entities.TopicPaperCount.deleteMany({ material_id: data.materialId });
+    await base44.entities.PastPaperMatch.deleteMany({ material_id: data.materialId });
+    await base44.entities.UnmatchedQuestion.deleteMany({ material_id: data.materialId });
+    await base44.entities.Material.delete(data.materialId);
     await recalcFrequencies(base44, data.examId);
     return { ok: true };
   });
