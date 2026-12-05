@@ -122,7 +122,13 @@ function TodayPage() {
 
       {total > 0 && (
         <div className="mt-5">
-          <SisyphusProgress done={done} total={total} progress={progress} />
+          <SisyphusProgress
+            done={done}
+            total={total}
+            progress={progress}
+            optionalDone={plan.optionalStats.done}
+            optionalTotal={plan.optionalStats.total}
+          />
         </div>
       )}
 

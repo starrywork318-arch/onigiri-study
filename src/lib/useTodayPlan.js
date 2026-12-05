@@ -50,7 +50,7 @@ export function useTodayPlan() {
 
   const cal = useMemo(() => buildCalendarFromItems(items, exams, topics, today), [items, exams, topics, today]);
   const dayAll = cal.days.get(today) || { must: [], optional: [], recheck: [], completed: [], missed: [], papers: [] };
-  const { alternates, setAlternate, restoreAlternate, reloadAlternates } = useTodayAlternates(today);
+  const { alternates, setAlternate, restoreAlternate } = useTodayAlternates(today);
   const topicById = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
 
   // Apply user-chosen alternate topics to AI-recommended must (and completed)
@@ -78,6 +78,15 @@ export function useTodayPlan() {
 
   const missed = useMemo(() => missedItems(items, today), [items, today]);
   const missedCount = missed.length;
+  const optionalStats = useMemo(() => {
+    const tod = items.filter(
+      (it) =>
+        String(it.date).slice(0, 10) === today &&
+        it.kind === "optional" &&
+        (!filter || (it.exam_id && filter.has(it.exam_id)))
+    );
+    return { done: tod.filter((it) => it.status === "done").length, total: tod.length };
+  }, [items, today, filter]);
   const missedDays = useMemo(() => new Set(missed.map((it) => String(it.date).slice(0, 10))), [missed]);
 
   const markDone = useCallback(
@@ -199,9 +208,9 @@ export function useTodayPlan() {
     setDone,
     setAlternate,
     restoreAlternate,
-    reloadAlternates,
     missedCount,
     missedDays,
+    optionalStats,
     filter,
     toggleExam,
     clearFilter: () => setFilter(null),
