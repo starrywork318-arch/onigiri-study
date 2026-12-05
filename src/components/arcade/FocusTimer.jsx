@@ -53,11 +53,14 @@ function fmt(ms) {
 }
 
 // FocusTimer is backed by the server's active session. It restores on mount
-// (refresh / reopen), re-checks on window focus and every 20s (multi-tab sync),
-// and never stores the start time locally. The server computes the final
-// duration, so this component only displays elapsed time. The server-fn
-// references are held in a ref so the restore/poll effects don't re-fire on
-// every timer tick (useServerFn returns a new reference each render).
+// (refresh / reopen) and re-checks on window focus/visibility, so a closed tab
+// does NOT pause the server timer — reopening shows the true elapsed time from
+// the server's started_at. It never stores the start time locally; the server
+// computes the final duration, so this component only displays elapsed time.
+// Sync is same-browser only (BroadcastChannel); there is no cross-device or
+// cross-browser sync, and no background polling. The server-fn references are
+// held in a ref so the restore effects don't re-fire on every timer tick
+// (useServerFn returns a new reference each render).
 export default function FocusTimer({ stats: statsProp, onSessionEnded, variant = "arcade" }) {
   const v = V[variant] || V.arcade;
   const fns = useRef({});
@@ -99,9 +102,9 @@ export default function FocusTimer({ stats: statsProp, onSessionEnded, variant =
     restoreActive();
   }, [restoreActive]);
 
-  // Sync across tabs / windows: re-check the active session when the tab
-  // becomes visible or focused, and react to same-browser BroadcastChannel
-  // events from other tabs. No polling — cross-device convergence is on focus.
+  // Sync across same-browser tabs/windows only: re-check the active session
+  // when this tab becomes visible or focused, and react to BroadcastChannel
+  // events from other tabs in this browser. No polling, no cross-device sync.
   useEffect(() => {
     const onVis = () => {
       if (document.visibilityState === "visible") restoreActive();
