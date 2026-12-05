@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { base44 } from "@/api/base44Client";
 import { daysUntil } from "@/lib/scheduler";
 import { buildCalendarFromItems } from "@/lib/season-calendar";
 import { useAppToday } from "@/lib/app-today";
@@ -33,6 +34,7 @@ export function useTodayPlan() {
     refetch,
     invalidateItems,
     patchItem,
+    refreshTopics,
   } = useStudyData();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(null);
@@ -65,12 +67,16 @@ export function useTodayPlan() {
         const altTopic = topicById.get(alt.alternate_topic_id);
         return altTopic ? { ...it, topic: altTopic, alternateOf: { originalTopic: it.topic, alt } } : it;
       });
+    const completedAll = sub(keep(dayAll.completed));
+    const optionalDone = completedAll.filter((it) => it.originalKind === "optional");
+    const mustCompleted = completedAll.filter((it) => it.originalKind !== "optional");
     return {
       ...dayAll,
       must: sub(keep(dayAll.must)),
       optional: keep(dayAll.optional),
+      optionalDone,
       recheck: keep(dayAll.recheck),
-      completed: sub(keep(dayAll.completed)),
+      completed: mustCompleted,
       missed: keep(dayAll.missed),
       papers: filter ? dayAll.papers.filter((p) => filter.has(p.id)) : dayAll.papers,
     };
@@ -117,6 +123,55 @@ export function useTodayPlan() {
       }
     },
     [invalidateItems, patchItem]
+  );
+
+  // User-added Optional topics (Today page). A new Topic (source "manual") and a
+  // manual ScheduledItem (kind "optional", locked from rebalance) are created
+  // together so the auto-scheduler sees the topic as already planned and never
+  // generates a Must item for it. Edit renames the Topic; remove deletes both.
+  const addOptional = useCallback(
+    async ({ name, examId }) => {
+      const topic = await base44.entities.Topic.create({
+        exam_id: examId,
+        title: name,
+        source: "manual",
+        is_heading: false,
+        familiarity: "never",
+        verification_method: "none",
+      });
+      const item = await base44.entities.ScheduledItem.create({
+        exam_id: examId,
+        topic_id: topic.id,
+        date: today,
+        kind: "optional",
+        manual: true,
+        status: "pending",
+      });
+      await Promise.all([refreshTopics(), invalidateItems()]);
+      broadcastSync("checklist");
+      return { topic, item };
+    },
+    [today, refreshTopics, invalidateItems]
+  );
+
+  const editOptional = useCallback(
+    async ({ itemId, topicId, name }) => {
+      await base44.entities.Topic.update(topicId, { title: name });
+      await refreshTopics();
+    },
+    [refreshTopics]
+  );
+
+  const removeOptional = useCallback(
+    async ({ itemId, topicId }) => {
+      await Promise.all([
+        base44.entities.ScheduledItem.delete(itemId).catch(() => {}),
+        base44.entities.Topic.delete(topicId).catch(() => {}),
+      ]);
+      await Promise.all([refreshTopics(), invalidateItems()]);
+      broadcastSync("checklist");
+    },
+    [refreshTopics, invalidateItems]
   );
 
   // Same-browser cross-tab sync: another tab (companion) toggled a scheduled
@@ -208,6 +263,9 @@ export function useTodayPlan() {
     setDone,
     setAlternate,
     restoreAlternate,
+    addOptional,
+    editOptional,
+    removeOptional,
     missedCount,
     missedDays,
     optionalStats,

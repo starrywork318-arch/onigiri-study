@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { AlertCircle, ChevronDown, Info, Loader2, Play, Sparkles } from "lucide-react";
+import { AlertCircle, ChevronDown, Info, Loader2, Play, Plus, Sparkles, X } from "lucide-react";
 import { daysUntil, formatLongDate } from "@/lib/scheduler";
 import { useTodayPlan } from "@/lib/useTodayPlan";
 import DevTodayControl from "@/components/DevTodayControl";
@@ -10,6 +10,7 @@ import TodayRow from "@/components/today/TodayRow";
 import TodayExamFilter from "@/components/today/TodayExamFilter";
 import { Label, useLabels } from "@/lib/LabelsContext";
 import EditableText from "@/components/EditableText";
+import { toast } from "sonner";
 import FocusTimer from "@/components/arcade/FocusTimer";
 import SisyphusProgress from "@/components/today/SisyphusProgress";
 import AlternatePickerDialog from "@/components/today/AlternatePickerDialog";
@@ -42,12 +43,19 @@ function TodayPage() {
   const total = mustPending.length + completed.length;
   const done = completed.length;
   const progress = total ? done / total : 0;
+  const optionalDone = day.optionalDone || [];
+  // "All Must Study complete" = every must-study topic done (the `must` kind).
+  // Re-verify items are a separate re-verification activity and don't gate this.
+  const allMustComplete = must.length === 0 && completed.length > 0;
 
   // Alternate-topic picker for AI-recommended Must-Study slots. usedTopicIds
   // blocks duplicates and already-completed topics; candidates come from the
   // same exam at similar urgency (priorityFor). The choice persists via
   // plan.setAlternate and survives refresh.
   const [pickerItem, setPickerItem] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
   const usedTopicIds = useMemo(() => {
     const s = new Set();
     for (const it of [...mustPending, ...completed, ...optional]) {
@@ -56,6 +64,20 @@ function TodayPage() {
     }
     return s;
   }, [mustPending, completed, optional]);
+  const targetExam = useMemo(() => {
+    if (plan.filter && plan.filter.size === 1) {
+      const id = [...plan.filter][0];
+      return plan.upcoming.find((e) => e.id === id) || plan.exam;
+    }
+    return plan.exam;
+  }, [plan.filter, plan.upcoming, plan.exam]);
+  const existingOptionalNames = useMemo(() => {
+    const s = new Set();
+    for (const it of [...optional, ...optionalDone]) {
+      if (it.topic) s.add(String(it.topic.title).trim().toLowerCase());
+    }
+    return s;
+  }, [optional, optionalDone]);
   const pickerOriginal = pickerItem?.alternateOf?.originalTopic || pickerItem?.topic;
   const pickerCandidates = pickerItem && pickerOriginal ? alternateCandidates(pickerOriginal, plan.topics, usedTopicIds) : [];
   const openSwap = (item) => setPickerItem(item);
@@ -76,6 +98,60 @@ function TodayPage() {
   };
   const onRestoreAlternate = (item) => {
     if (item.item_id) plan.restoreAlternate(item.item_id);
+  };
+  const submitAdd = async () => {
+    const name = addName.trim();
+    if (!name) {
+      toast.error("Enter a topic name.");
+      return;
+    }
+    if (existingOptionalNames.has(name.toLowerCase())) {
+      toast.error("That topic is already in Optional.");
+      return;
+    }
+    if (!targetExam) {
+      toast.error("Add an exam first.");
+      return;
+    }
+    setAddBusy(true);
+    try {
+      await plan.addOptional({ name, examId: targetExam.id });
+      setAddName("");
+      setAdding(false);
+      setOptionalOpen(true);
+      toast.success("Added to Optional.");
+    } catch {
+      toast.error("Could not add that topic.");
+    } finally {
+      setAddBusy(false);
+    }
+  };
+  const onEditOptional = async (itemId, topicId, name) => {
+    const n = String(name || "").trim();
+    if (!n) {
+      toast.error("Topic name can't be empty.");
+      return;
+    }
+    const lower = n.toLowerCase();
+    const cur = [...optional, ...optionalDone].find((it) => it.item_id === itemId);
+    const own = cur?.topic?.title?.trim().toLowerCase();
+    if (lower !== own && existingOptionalNames.has(lower)) {
+      toast.error("That topic is already in Optional.");
+      return;
+    }
+    try {
+      await plan.editOptional({ itemId, topicId, name: n });
+    } catch {
+      toast.error("Could not rename that topic.");
+    }
+  };
+  const onRemoveOptional = async (item) => {
+    try {
+      await plan.removeOptional({ itemId: item.item_id, topicId: item.topic.id });
+      toast("Removed optional topic.");
+    } catch {
+      toast.error("Could not remove that topic.");
+    }
   };
 
   return (
@@ -261,8 +337,11 @@ function TodayPage() {
             </ul>
           </section>
 
-          {/* SECONDARY — Optional, collapsed by default */}
-          {!focus && optional.length > 0 && (
+          {/* SECONDARY — Optional. AI-suggested optionals toggle like must rows;
+              user-added ones (Topic source "manual") also get rename/remove.
+              Done optionals stay here as struck-through. Optional completion is
+              split out upstream so it never feeds the Must Study count. */}
+          {!focus && (optional.length > 0 || optionalDone.length > 0) && (
             <section className="mt-6">
               <button
                 type="button"
@@ -270,7 +349,7 @@ function TodayPage() {
                 className="flex w-full items-center justify-between"
               >
                 <h2 className="font-heading text-[16px] font-semibold text-[#1E2A24]">
-                  <Label k="section.optional" /> · {optional.length}
+                  <Label k="section.optional" /> · {optional.length + optionalDone.length}
                 </h2>
                 <ChevronDown
                   className={`h-4 w-4 text-[#8A867C] transition-transform ${optionalOpen ? "rotate-180" : ""}`}
@@ -285,9 +364,88 @@ function TodayPage() {
                       item={item}
                       color={colorFor(item.exam)}
                       onToggle={plan.setDone}
+                      onEdit={item.topic?.source === "manual" ? onEditOptional : undefined}
+                      onRemove={item.topic?.source === "manual" ? onRemoveOptional : undefined}
+                    />
+                  ))}
+                  {optionalDone.map((item, i) => (
+                    <TodayRow
+                      key={`od-${item.item_id || i}`}
+                      item={item}
+                      color={colorFor(item.exam)}
+                      onToggle={plan.setDone}
+                      onEdit={item.topic?.source === "manual" ? onEditOptional : undefined}
+                      onRemove={item.topic?.source === "manual" ? onRemoveOptional : undefined}
                     />
                   ))}
                 </ul>
+              )}
+            </section>
+          )}
+
+          {/* Add-optional action — only once every active Must Study topic is
+              complete. Hidden again if Must becomes incomplete; existing user
+              optionals above are kept either way. */}
+          {!focus && allMustComplete && (
+            <section className="mt-6">
+              {optional.length === 0 && optionalDone.length === 0 && (
+                <h2 className="mb-2 font-heading text-[16px] font-semibold text-[#1E2A24]">
+                  <Label k="section.optional" />
+                </h2>
+              )}
+              {adding ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitAdd();
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    name="optionalTopicName"
+                    data-testid="optional-name-input"
+                    value={addName}
+                    autoFocus
+                    onChange={(e) => setAddName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setAdding(false);
+                        setAddName("");
+                      }
+                    }}
+                    placeholder="Optional topic name"
+                    maxLength={180}
+                    className="flex-1 rounded-full border border-[#C9BFA8] bg-white px-3 py-1.5 text-[13px] text-[#1E2A24] outline-none focus:border-[#2E4739]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={addBusy}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#2E4739] px-3 py-1.5 text-[12px] font-semibold text-[#FBF7F0] disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.4} /> Add
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdding(false);
+                      setAddName("");
+                    }}
+                    aria-label="Cancel"
+                    className="grid h-7 w-7 place-items-center rounded-full text-[#8A867C] hover:bg-[#F1EADF] hover:text-[#2E4739]"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="add-optional-trigger"
+                  onClick={() => setAdding(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[#C9BFA8] px-3 py-1.5 text-[12.5px] font-medium text-[#5B5A54] transition-colors hover:border-[#2E4739] hover:bg-[#F1EADF] hover:text-[#2E4739]"
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2} /> Add optional topic
+                </button>
               )}
             </section>
           )}

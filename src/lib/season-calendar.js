@@ -191,7 +191,7 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
   const stamp = (it, kind) => {
     const topic = topicById.get(it.topic_id);
     const exam = examById.get(it.exam_id);
-    return { item_id: it.id, topic, exam, kind, manual: Boolean(it.manual), heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
+    return { item_id: it.id, topic, exam, kind, originalKind: it.kind, manual: Boolean(it.manual), heading: topic ? headingsById.get(topic.parent_id) || "" : "" };
   };
   for (const it of items) {
     const d = String(it.date).slice(0, 10);
@@ -214,7 +214,7 @@ export function buildCalendarFromItems(items = [], exams = [], topics = [], toda
     const exam = examById.get(t.exam_id);
     const d = String(t.recheck_at).slice(0, 10);
     const target = daysUntil(d, today) <= 0 ? today : d;
-    ensure(target).recheck.push({ topic: t, exam, kind: "recheck", heading: headingsById.get(t.parent_id) || "" });
+    ensure(target).recheck.push({ topic: t, exam, kind: "recheck", originalKind: "recheck", heading: headingsById.get(t.parent_id) || "" });
   }
   for (const exam of exams) {
     if (exam.exam_date) ensure(exam.exam_date).papers.push(exam);
