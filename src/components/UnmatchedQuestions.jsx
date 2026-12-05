@@ -38,7 +38,11 @@ export default function UnmatchedQuestions({ questions = [], onCreate, onCluster
       <ul className="mt-2 space-y-2">
         {questions.map((u) => (
           <li key={u.id} className="rounded-xl border border-[#EFE7D9] bg-white p-2.5">
+            <p className="mb-1 font-mono text-[9.5px] text-[#A9A296]">
+              {[u.material_name, u.question_ref, u.page_number ? `p.${u.page_number}` : ""].filter(Boolean).join(" · ")}
+            </p>
             <p className="text-[12px] text-[#1E2A24]">{u.question_text}</p>
+            {u.evidence && <p className="mt-1 text-[10.5px] text-[#8A867C]">Evidence: {u.evidence}</p>}
             <div className="mt-1.5 flex gap-1.5">
               <input
                 value={heading[u.id] || ""}

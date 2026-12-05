@@ -1,0 +1,109 @@
+{
+  "name": "PastPaperMatch",
+  "type": "object",
+  "properties": {
+    "exam_id": {
+      "type": "string",
+      "description": "Exam this question match belongs to"
+    },
+    "material_id": {
+      "type": "string",
+      "description": "Past-paper material this question came from"
+    },
+    "question_key": {
+      "type": "string",
+      "description": "Stable question/subpart key within the paper, used to keep reprocessing idempotent"
+    },
+    "question_ref": {
+      "type": "string",
+      "description": "Printed question number and subpart, e.g. Question 2(b)(ii)"
+    },
+    "page_number": {
+      "type": "number",
+      "description": "Page number where the question appears"
+    },
+    "question_text": {
+      "type": "string",
+      "description": "Question or independently assessable subpart wording"
+    },
+    "topic_id": {
+      "type": "string",
+      "description": "Matched studyable leaf topic"
+    },
+    "evidence": {
+      "type": "string",
+      "description": "Evidence supporting why the question tests this topic"
+    },
+    "confidence": {
+      "type": "number",
+      "description": "Model confidence for the question-to-topic match, from 0 to 1"
+    },
+    "review_status": {
+      "type": "string",
+      "enum": [
+        "auto_accepted",
+        "pending",
+        "accepted",
+        "rejected"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "blue",
+        "red"
+      ],
+      "description": "Whether the match was auto-accepted, awaits review, or was explicitly accepted/rejected"
+    }
+  },
+  "required": [
+    "exam_id",
+    "material_id",
+    "question_key",
+    "question_text",
+    "topic_id",
+    "evidence",
+    "confidence",
+    "review_status"
+  ],
+  "rls": {
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

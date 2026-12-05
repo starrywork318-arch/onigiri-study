@@ -16,7 +16,7 @@
     },
     "count": {
       "type": "number",
-      "description": "How many questions in this past paper test this subtopic"
+      "description": "How many accepted question/subpart matches in this past paper test this leaf topic"
     }
   },
   "required": [

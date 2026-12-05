@@ -10,9 +10,25 @@
       "type": "string",
       "description": "Past-paper material this question came from"
     },
+    "question_key": {
+      "type": "string",
+      "description": "Stable question/subpart key within the paper"
+    },
+    "question_ref": {
+      "type": "string",
+      "description": "Printed question number and subpart"
+    },
+    "page_number": {
+      "type": "number",
+      "description": "Page number where the question appears"
+    },
     "question_text": {
       "type": "string",
       "description": "The past-paper question that matched no existing topic"
+    },
+    "evidence": {
+      "type": "string",
+      "description": "Evidence or context for the unmatched question"
     },
     "status": {
       "type": "string",

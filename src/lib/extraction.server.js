@@ -383,10 +383,12 @@ Return "matches": for each candidate already covered by an existing topic BY MEA
   if (fresh.length) await base44.entities.Topic.bulkCreate(fresh);
 
   // ---- Route supporting / low-confidence / audit findings to review ----
-  let pendingSugs = [];
-  let rejectedSugs = [];
-  try { pendingSugs = asList(await base44.entities.TopicSuggestion.filter({ exam_id: exam.id, status: "pending" })); } catch {}
-  try { rejectedSugs = asList(await base44.entities.TopicSuggestion.filter({ exam_id: exam.id, status: "rejected" })); } catch {}
+  const [pendingResults, rejectedResults] = await Promise.all([
+    base44.entities.TopicSuggestion.filter({ exam_id: exam.id, status: "pending" }),
+    base44.entities.TopicSuggestion.filter({ exam_id: exam.id, status: "rejected" }),
+  ]);
+  const pendingSugs = asList(pendingResults);
+  const rejectedSugs = asList(rejectedResults);
   const alreadyPending = new Set(pendingSugs.map((s) => normTitle(s.topic_title)));
   const rejectedTitles = new Set(rejectedSugs.map((s) => normTitle(s.topic_title)));
   let auditPending = 0;
