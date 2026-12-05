@@ -11,6 +11,7 @@ import TodayExamFilter from "@/components/today/TodayExamFilter";
 import { Label, useLabels } from "@/lib/LabelsContext";
 import EditableText from "@/components/EditableText";
 import FocusTimer from "@/components/arcade/FocusTimer";
+import SisyphusProgress from "@/components/today/SisyphusProgress";
 
 export const Route = createFileRoute("/_authed/")({
   ssr: false,
@@ -81,6 +82,12 @@ function TodayPage() {
       <div className="mt-5">
         <FocusTimer variant="today" />
       </div>
+
+      {total > 0 && (
+        <div className="mt-5">
+          <SisyphusProgress done={done} total={total} progress={progress} />
+        </div>
+      )}
 
       {plan.loadError ? (
         <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 px-6 py-12 text-center">
