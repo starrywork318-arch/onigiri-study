@@ -227,6 +227,7 @@ function LandingPage() {
         <p>Onigiri Study · A little structure for the work ahead.</p>
         <div className="flex items-center gap-5">
           <Link to="/privacy" className="font-medium text-[#2E4739] hover:underline">Privacy policy</Link>
+          <Link to="/terms" className="font-medium text-[#2E4739] hover:underline">Terms of use</Link>
           {isAuthenticated ? (
             <Link to="/today" className="font-medium text-[#2E4739] hover:underline">Go to study plan</Link>
           ) : (
