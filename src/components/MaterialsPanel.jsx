@@ -16,6 +16,7 @@ import {
   importDriveFiles,
   clusterUnmatched,
   reviewPastPaperMatch,
+  assignUnmatchedQuestionToTopic,
 } from "@/lib/study-fns";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -38,6 +39,8 @@ import UnmatchedQuestions from "@/components/UnmatchedQuestions";
 import PastPaperEvidence from "@/components/PastPaperEvidence";
 import BaselinePrompt from "@/components/BaselinePrompt";
 import DrivePicker from "@/components/DrivePicker";
+import GoogleDriveConnectionPanel from "@/components/GoogleDriveConnectionPanel";
+import useGoogleDriveConnection from "@/lib/useGoogleDriveConnection";
 import ReliableSourcesSection from "@/components/ReliableSourcesSection";
 import { Label, useLabels } from "@/lib/LabelsContext";
 import { toast } from "sonner";
@@ -80,6 +83,8 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   const [clustering, setClustering] = useState(false);
   const [reprocessingAll, setReprocessingAll] = useState(false);
   const [reviewingMatchId, setReviewingMatchId] = useState(null);
+  const [assigningQuestionId, setAssigningQuestionId] = useState(null);
+  const drive = useGoogleDriveConnection(open);
 
   const reload = invalidate;
 
@@ -351,6 +356,19 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     await runDriveImport(items, kind, isSource, tier);
   };
 
+  const requestDrive = (intent) => {
+    if (!drive.configured || !drive.statusReady || drive.error || drive.checking || drive.busy) return;
+    if (drive.connected) setDrivePicker(intent);
+    else drive.connect(() => setDrivePicker(intent));
+  };
+  const driveDisabledReason = !drive.configured
+    ? "Google Drive is not configured"
+    : drive.error
+      ? "Retry the Google Drive connection check"
+      : !drive.statusReady || drive.checking
+        ? "Checking Google Drive connection…"
+        : "";
+
   const reparse = async (material) => {
     if (material.is_source) {
       await runSourceParse(material, material.source_tier || "baseline");
@@ -502,6 +520,20 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
     }
   };
 
+  const onAssignUnmatched = async (unmatchedId, topicId) => {
+    setAssigningQuestionId(unmatchedId);
+    try {
+      await assignUnmatchedQuestionToTopic({ data: { unmatchedId, topicId } });
+      await reload();
+      onChanged?.();
+      toast.success("Question assigned; topic frequency updated.");
+    } catch {
+      toast.error("Could not assign that question.");
+    } finally {
+      setAssigningQuestionId(null);
+    }
+  };
+
   const onClusterUnmatched = async () => {
     try {
       setClustering(true);
@@ -591,6 +623,7 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
 
               <div className="space-y-4">
                 <InstructionsPanel examId={examId} statusLine={statusLine} />
+                <GoogleDriveConnectionPanel drive={drive} />
 
                 {candidateBaseline.length > 0 && (
                   <button
@@ -615,7 +648,9 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={uploadSources}
-                  onPickDrive={() => setDrivePicker({ kind: "notes", isSource: true, tier: baselineFiles.length === 0 ? "baseline" : "additional" })}
+                  onPickDrive={() => requestDrive({ kind: "notes", isSource: true, tier: baselineFiles.length === 0 ? "baseline" : "additional" })}
+                  driveDisabledReason={driveDisabledReason}
+                  driveBusy={drive.busy}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -633,7 +668,9 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={handleUpload}
-                  onPickDrive={() => setDrivePicker({ kind: "notes", isSource: false })}
+                  onPickDrive={() => requestDrive({ kind: "notes", isSource: false })}
+                  driveDisabledReason={driveDisabledReason}
+                  driveBusy={drive.busy}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -649,7 +686,9 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                   busyId={busyId}
                   dupHashes={dupHashes}
                   onUpload={handleUpload}
-                  onPickDrive={() => setDrivePicker({ kind: "past_paper", isSource: false })}
+                  onPickDrive={() => requestDrive({ kind: "past_paper", isSource: false })}
+                  driveDisabledReason={driveDisabledReason}
+                  driveBusy={drive.busy}
                   onView={view}
                   onReparse={reparse}
                   onRemove={remove}
@@ -683,7 +722,10 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
                       ...question,
                       material_name: papers.find((paper) => paper.id === question.material_id)?.file_name,
                     }))}
+                    topics={topics}
                     onCreate={onCreateFromUnmatched}
+                    onAssign={onAssignUnmatched}
+                    assigningId={assigningQuestionId}
                     onCluster={onClusterUnmatched}
                     clustering={clustering}
                   />

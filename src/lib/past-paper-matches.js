@@ -23,7 +23,7 @@ export function prepareQuestionTopicMatches(candidates, {
   const previousDecisions = new Map(
     existingMatches
       .filter((match) => ["accepted", "rejected"].includes(match.review_status))
-      .map((match) => [`${match.question_key}\u0000${match.topic_id}`, match.review_status])
+      .map((match) => [`${match.question_key}\u0000${match.topic_id}`, match])
   );
   const deduped = new Map();
 
@@ -48,16 +48,23 @@ export function prepareQuestionTopicMatches(candidates, {
       exam_id: examId,
       material_id: materialId,
       question_key: key,
-      question_ref: questionRef,
-      page_number: pageNumber,
-      question_text: questionText,
+      question_ref: decision?.question_ref || questionRef,
+      page_number: decision?.page_number || pageNumber,
+      question_text: decision?.question_text || questionText,
       topic_id: topicId,
-      evidence,
-      confidence,
+      evidence: decision?.evidence || evidence,
+      confidence: decision?.confidence ?? confidence,
+      ...(decision?.match_source ? { match_source: decision.match_source } : { match_source: "model" }),
       review_status:
-        decision || (evidence && questionRef && pageNumber && confidence >= PAST_PAPER_MATCH_THRESHOLD ? "auto_accepted" : "pending"),
+        decision?.review_status || (evidence && questionRef && pageNumber && confidence >= PAST_PAPER_MATCH_THRESHOLD ? "auto_accepted" : "pending"),
     });
   });
+
+  for (const match of existingMatches) {
+    if (!["accepted", "rejected"].includes(match.review_status) || !topicIds.has(match.topic_id)) continue;
+    const pair = `${match.question_key}\u0000${match.topic_id}`;
+    if (!deduped.has(pair)) deduped.set(pair, { ...match, exam_id: examId, material_id: materialId });
+  }
 
   return [...deduped.values()];
 }

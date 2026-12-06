@@ -1,12 +1,22 @@
 import { useState } from "react";
-import { Plus, Sparkles } from "lucide-react";
+import { ChevronDown, Plus, Sparkles } from "lucide-react";
 import { Label } from "@/lib/LabelsContext";
+import { groupTopicsByHeading } from "@/lib/topic-categorization";
 
 // Past-paper questions that matched no existing topic. Each can be turned into
 // a topic by hand, or the "Suggest topics" action clusters them by theme into
 // reviewable TopicSuggestions (clusters of 3+ that aren't already covered).
-export default function UnmatchedQuestions({ questions = [], onCreate, onCluster, clustering = false }) {
+export default function UnmatchedQuestions({
+  questions = [],
+  topics = [],
+  onCreate,
+  onAssign,
+  assigningId,
+  onCluster,
+  clustering = false,
+}) {
   const [heading, setHeading] = useState({});
+  const topicGroups = groupTopicsByHeading(topics);
   if (!questions.length) return null;
 
   return (
@@ -43,6 +53,61 @@ export default function UnmatchedQuestions({ questions = [], onCreate, onCluster
             </p>
             <p className="text-[12px] text-[#1E2A24]">{u.question_text}</p>
             {u.evidence && <p className="mt-1 text-[10.5px] text-[#8A867C]">Evidence: {u.evidence}</p>}
+            <details className="group mt-2 rounded-lg border border-[#E2D8C7]">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-2 text-[10.5px] font-medium text-[#2E4739]">
+                <span>Assign to an existing topic</span>
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="max-h-52 space-y-1 overflow-y-auto border-t border-[#EFE7D9] p-1.5">
+                {topicGroups.headings.map((group) => (
+                  <details key={group.id} className="rounded-md bg-[#FBF7F0]">
+                    <summary className="cursor-pointer px-2 py-1.5 text-[10.5px] font-semibold text-[#465548]">
+                      {group.title}
+                      <span className="ml-1 font-normal text-[#A9A296]">{group.children.length}</span>
+                    </summary>
+                    <div className="space-y-0.5 px-1 pb-1">
+                      {group.children.map((topic) => (
+                        <button
+                          key={topic.id}
+                          type="button"
+                          disabled={assigningId === u.id}
+                          onClick={() => onAssign?.(u.id, topic.id)}
+                          className="block w-full rounded px-2 py-1.5 text-left text-[10.5px] text-[#1E2A24] hover:bg-white disabled:opacity-50"
+                        >
+                          {topic.title}
+                        </button>
+                      ))}
+                      {group.children.length === 0 && (
+                        <p className="px-2 py-1 text-[10px] text-[#A9A296]">No subtopics in this heading.</p>
+                      )}
+                    </div>
+                  </details>
+                ))}
+                {topicGroups.ungrouped.length > 0 && (
+                  <details className="rounded-md bg-[#FBF7F0]">
+                    <summary className="cursor-pointer px-2 py-1.5 text-[10.5px] font-semibold text-[#465548]">
+                      Ungrouped topics
+                    </summary>
+                    <div className="space-y-0.5 px-1 pb-1">
+                      {topicGroups.ungrouped.map((topic) => (
+                        <button
+                          key={topic.id}
+                          type="button"
+                          disabled={assigningId === u.id}
+                          onClick={() => onAssign?.(u.id, topic.id)}
+                          className="block w-full rounded px-2 py-1.5 text-left text-[10.5px] text-[#1E2A24] hover:bg-white disabled:opacity-50"
+                        >
+                          {topic.title}
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {!topicGroups.headings.length && !topicGroups.ungrouped.length && (
+                  <p className="px-2 py-1 text-[10.5px] text-[#8A867C]">Add a topic before assigning this question.</p>
+                )}
+              </div>
+            </details>
             <div className="mt-1.5 flex gap-1.5">
               <input
                 value={heading[u.id] || ""}

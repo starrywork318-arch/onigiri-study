@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, Loader2, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { asList } from "@/lib/list";
 import { buildSchedule, daysUntil, formatLongDate } from "@/lib/scheduler";
+import { mergeTopicHeadings } from "@/lib/study-fns";
 import { useStudyData } from "@/lib/study-cache";
 import MaterialsPanel from "@/components/MaterialsPanel";
 import ExamOverloadCard from "@/components/season/ExamOverloadCard";
@@ -140,6 +141,37 @@ function ExamPage() {
     } catch {
       patchTopics((prev) => prev.map((t) => (t.id === topicId ? { ...t, parent_id: oldParentId } : t)));
       toast.error("Could not move that topic.");
+    }
+  };
+
+  const renameTopic = async (topic, value) => {
+    const title = String(value || "").trim().slice(0, 180);
+    if (!title || title === topic.title) return;
+    patchTopics((prev) => prev.map((item) => item.id === topic.id ? { ...item, title } : item));
+    try {
+      await base44.entities.Topic.update(topic.id, { title });
+    } catch {
+      patchTopics((prev) => prev.map((item) => item.id === topic.id ? { ...item, title: topic.title } : item));
+      toast.error("Could not save that topic title.");
+    }
+  };
+
+  const mergeHeading = async (source, targetId) => {
+    const target = examTopics.find((item) => item.id === targetId && item.is_heading);
+    if (!source.is_heading || source.parent_id || !target || target.parent_id || source.id === target.id || source.exam_id !== target.exam_id) {
+      toast.error("Choose another heading in this exam.");
+      return false;
+    }
+    try {
+      const result = await mergeTopicHeadings({ data: { sourceId: source.id, targetId: target.id } });
+      patchTopics((prev) => prev
+        .filter((item) => item.id !== source.id)
+        .map((item) => item.parent_id === source.id ? { ...item, parent_id: target.id } : item));
+      toast.success(`Heading merged; ${result.moved} subtopic${result.moved === 1 ? "" : "s"} moved.`);
+      return true;
+    } catch {
+      toast.error("Could not merge those headings.");
+      return false;
     }
   };
 
@@ -301,8 +333,10 @@ function ExamPage() {
             topics={examTopics}
             schedule={schedule}
             onChange={refreshTopics}
+            onRenameTopic={renameTopic}
             onDeleteTopic={deleteTopic}
             onDeleteHeading={deleteHeading}
+            onMergeHeading={mergeHeading}
             onMoveTopic={moveTopicToHeading}
           />
         </div>
