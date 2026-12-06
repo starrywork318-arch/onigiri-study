@@ -63,7 +63,8 @@ function PrivacyPage() {
           </section>
         </div>
 
-        <footer className="mt-12 border-t border-[#E7DECD] pt-6 text-sm text-[#6B6A60]">
+        <footer className="mt-12 flex flex-wrap gap-x-6 gap-y-2 border-t border-[#E7DECD] pt-6 text-sm text-[#6B6A60]">
+          <Link to="/terms" className="font-medium text-[#2E4739] hover:underline">Terms of use</Link>
           <Link to="/" className="font-medium text-[#2E4739] hover:underline">Return to Onigiri Study</Link>
         </footer>
       </article>
