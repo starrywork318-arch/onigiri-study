@@ -15,6 +15,8 @@ export default function MaterialSection({
   dupHashes,
   onUpload,
   onPickDrive,
+  driveDisabledReason = "",
+  driveBusy = false,
   onView,
   onReparse,
   onRemove,
@@ -59,7 +61,8 @@ export default function MaterialSection({
               <button
                 type="button"
                 onClick={onPickDrive}
-                disabled={uploading}
+                disabled={uploading || Boolean(driveDisabledReason) || driveBusy}
+                title={driveDisabledReason || (driveBusy ? "Connecting to Google Drive…" : "Connect or browse your Google Drive")}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[#E2D8C7] bg-white px-3 py-1.5 text-[11.5px] font-medium text-[#2E4739] transition-colors hover:bg-[#F7F1E6] disabled:opacity-60"
               >
                 <HardDrive className="h-3.5 w-3.5" strokeWidth={1.9} />

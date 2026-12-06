@@ -19,7 +19,7 @@ function isGoogleDoc(mime) {
   return typeof mime === "string" && mime.startsWith("application/vnd.google-apps.") && mime !== "application/vnd.google-apps.folder";
 }
 
-// Browse the connected Google Drive (shared, read-only): navigate folders with
+// Browse the signed-in user's Google Drive (read-only): navigate folders with
 // breadcrumbs, multi-select documents across folders, then import via onImport.
 // onImport receives [{fileId, name, size, mimeType}]. Folders are navigable but
 // never imported — the backend exports Google Docs/Slides/Sheets to PDF.
@@ -52,7 +52,13 @@ export default function DrivePicker({ open, onClose, onImport }) {
       setNext(res.nextPageToken);
     } catch (e) {
       const msg = String(e?.message || e);
-      setError(/401|403|not connected/i.test(msg) ? "Google Drive isn't connected yet." : "Couldn't list this folder. Try again.");
+      setError(/not connected/i.test(msg)
+        ? "Connect your Google Drive account before browsing."
+        : /403/.test(msg)
+          ? "Google denied access to this folder. Check the connector's Drive permissions."
+          : /401/.test(msg)
+            ? "Google rejected the Drive request. Check the connection and try again."
+            : "Couldn't list this folder. Try again.");
       setFiles([]);
       setNext(null);
     } finally {

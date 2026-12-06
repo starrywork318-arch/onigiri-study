@@ -5,7 +5,16 @@ import TopicRow from "@/components/TopicRow";
 import HeadingRow from "@/components/HeadingRow";
 import { formatDayLabel } from "@/lib/scheduler";
 
-export default function TopicTable({ topics = [], schedule = [], onChange, onDeleteTopic, onDeleteHeading, onMoveTopic }) {
+export default function TopicTable({
+  topics = [],
+  schedule = [],
+  onChange,
+  onRenameTopic,
+  onDeleteTopic,
+  onDeleteHeading,
+  onMergeHeading,
+  onMoveTopic,
+}) {
   const [expanded, setExpanded] = useState({});
 
   const headings = topics.filter((t) => t.is_heading);
@@ -68,6 +77,7 @@ export default function TopicTable({ topics = [], schedule = [], onChange, onDel
                 maxFrequency={maxFrequency}
                 nextReview={nextReview(topic.id)}
                 onChange={onChange}
+                onRename={onRenameTopic}
                 onDelete={onDeleteTopic}
                 indent
               />
@@ -97,9 +107,12 @@ export default function TopicTable({ topics = [], schedule = [], onChange, onDel
                   <HeadingRow
                     heading={heading}
                     children={children}
+                    headings={headings}
                     expanded={isOpen}
                     onToggle={() => toggle(heading.id)}
                     onChange={onChange}
+                    onRename={onRenameTopic}
+                    onMerge={onMergeHeading}
                     onDeleteHeading={onDeleteHeading}
                   />
                   {isOpen && (

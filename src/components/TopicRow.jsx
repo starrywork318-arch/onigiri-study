@@ -3,13 +3,14 @@ import { Link } from "@tanstack/react-router";
 import { Loader2, Pencil, Split, Trash2 } from "lucide-react";
 import FamiliarityBadge from "@/components/FamiliarityBadge";
 import TopicEditDialog from "@/components/TopicEditDialog";
+import InlineTopicTitle from "@/components/InlineTopicTitle";
 import { subdivideTopic } from "@/lib/study-fns";
 import { toast } from "sonner";
 
 const iconBtn =
   "grid h-7 w-7 place-items-center rounded-lg text-[#6B6A60] transition-colors hover:bg-[#F1EADF] disabled:opacity-50";
 
-export default function TopicRow({ topic, maxFrequency, nextReview, onChange, onDelete, indent }) {
+export default function TopicRow({ topic, maxFrequency, nextReview, onChange, onRename, onDelete, indent }) {
   const [editOpen, setEditOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +33,12 @@ export default function TopicRow({ topic, maxFrequency, nextReview, onChange, on
     <>
       <div className={`grid grid-cols-1 items-center gap-2 px-4 py-3 transition-colors hover:bg-[#FBF7F0] md:grid-cols-[1fr_120px_150px_110px_96px] md:gap-3 ${indent ? "pl-8" : ""}`}>
         <Link to="/topics/$topicId" params={{ topicId: topic.id }} className="min-w-0">
-          <p className="truncate text-[13.5px] font-medium text-[#1E2A24] hover:underline">{topic.title}</p>
+          <InlineTopicTitle
+            as="p"
+            title={topic.title}
+            onSave={(title) => onRename?.(topic, title)}
+            className="block truncate text-[13.5px] font-medium text-[#1E2A24] hover:underline"
+          />
           {topic.summary && <p className="mt-0.5 line-clamp-1 text-[11px] text-[#8A867C]">{topic.summary}</p>}
           {topic.source_file_name && (
             <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-[#A9A296]">

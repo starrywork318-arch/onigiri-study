@@ -12,6 +12,8 @@ import {
   prepareQuestionTopicMatches,
   prepareUnmatchedQuestions,
 } from "@/lib/past-paper-matches";
+import { buildHeadingMergePlan, createManualTopicMatch } from "@/lib/topic-categorization";
+import { GOOGLE_DRIVE_CONNECTOR_ID } from "@/lib/google-drive-config";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -535,6 +537,80 @@ export const reviewPastPaperMatch = createServerFn({ method: "POST" })
       parse_note: `${acceptedCount} accepted, ${pendingCount} to review, ${unmatched.length} unmatched`,
     });
     return { review_status: data.action === "accept" ? "accepted" : "rejected" };
+  });
+
+export const assignUnmatchedQuestionToTopic = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ unmatchedId: z.string().min(1), topicId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const question = await base44.entities.UnmatchedQuestion.get(data.unmatchedId);
+    if (question.status !== "pending") throw new Error("This question is no longer awaiting categorization.");
+    const [material, topic] = await Promise.all([
+      base44.entities.Material.get(question.material_id),
+      base44.entities.Topic.get(data.topicId),
+    ]);
+    if (material.exam_id !== question.exam_id || material.kind !== "past_paper") {
+      throw new Error("This question does not belong to a past paper in the selected exam.");
+    }
+
+    const match = createManualTopicMatch(question, topic);
+    const existingMatches = asList(await base44.entities.PastPaperMatch.filter({ material_id: question.material_id }));
+    const matchingRecord = existingMatches.find(
+      (row) => row.question_key === match.question_key && row.topic_id === topic.id
+    );
+    if (matchingRecord) {
+      await base44.entities.PastPaperMatch.update(matchingRecord.id, match);
+    } else {
+      await base44.entities.PastPaperMatch.create(match);
+    }
+
+    const matches = existingMatches
+      .filter((row) => !(row.question_key === match.question_key && row.topic_id === topic.id))
+      .concat({ ...match, id: matchingRecord?.id });
+    const counts = buildPaperCountRows(matches, { examId: question.exam_id, materialId: question.material_id });
+    const existingCounts = asList(await base44.entities.TopicPaperCount.filter({ material_id: question.material_id }));
+    await syncRowsByKey(base44.entities.TopicPaperCount, existingCounts, counts, (count) => count.topic_id);
+    await recalcFrequencies(base44, question.exam_id);
+    await base44.entities.UnmatchedQuestion.delete(question.id);
+
+    const remainingUnmatched = asList(await base44.entities.UnmatchedQuestion.filter({ material_id: question.material_id }));
+    const acceptedCount = matches.filter((row) => row.review_status === "auto_accepted" || row.review_status === "accepted").length;
+    const pendingCount = matches.filter((row) => row.review_status === "pending").length;
+    await base44.entities.Material.update(question.material_id, {
+      parse_note: `${acceptedCount} accepted, ${pendingCount} to review, ${remainingUnmatched.length} unmatched`,
+    });
+    return { topic_id: topic.id };
+  });
+
+export const mergeTopicHeadings = createServerFn({ method: "POST" })
+  .middleware([requireUser])
+  .validator(z.object({ sourceId: z.string().min(1), targetId: z.string().min(1) }))
+  .handler(async ({ data, context }) => {
+    const base44 = context.getBase44();
+    const [source, target] = await Promise.all([
+      base44.entities.Topic.get(data.sourceId),
+      base44.entities.Topic.get(data.targetId),
+    ]);
+    if (source.exam_id !== target.exam_id) throw new Error("Headings must belong to the same exam.");
+    const topics = asList(await base44.entities.Topic.filter({ exam_id: source.exam_id }));
+    const plan = buildHeadingMergePlan(topics, data.sourceId, data.targetId);
+    try {
+      if (plan.updates.length) await base44.entities.Topic.bulkUpdate(plan.updates);
+      await base44.entities.Topic.delete(plan.source.id);
+    } catch (error) {
+      if (plan.updates.length) {
+        try {
+          await base44.entities.Topic.bulkUpdate(plan.children.map((topic) => ({ id: topic.id, parent_id: plan.source.id })));
+        } catch (rollbackError) {
+          throw new Error("Heading merge failed and its subtopics could not be restored. Refresh before retrying.", {
+            cause: rollbackError,
+          });
+        }
+      }
+      throw error;
+    }
+    return { moved: plan.children.length };
   });
 
 export const createTopicFromUnmatched = createServerFn({ method: "POST" })
@@ -1494,18 +1570,48 @@ export const getOverloadState = createServerFn({ method: "POST" })
     return computeOverload(exams, itemsWithTopic, settings, today);
   });
 
-// --- Google Drive import (shared connector, read-only) ----------------------
-// The builder's Drive is connected once via the googledrive shared connector.
-// Files are fetched server-side, so the browser upload size limit is bypassed;
-// a higher server-side cap still applies and is reported when a file exceeds it.
+// --- Google Drive import (per-user connector, read-only) -------------------
+// Each signed-in user connects their own Drive through a Workspace app-user connector.
+// The connector ID is public configuration; OAuth tokens remain server-side.
 const DRIVE_MAX_BYTES = 100 * 1024 * 1024;
+const driveConnectorId = () => {
+  if (!GOOGLE_DRIVE_CONNECTOR_ID) {
+    throw new Error("Google Drive is not configured. Set VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID to the registered app-user connector ID.");
+  }
+  return GOOGLE_DRIVE_CONNECTOR_ID;
+};
+
+async function getDriveAccessToken(base44) {
+  try {
+    const { accessToken } = await base44.asServiceRole.connectors.getCurrentAppUserConnection(driveConnectorId());
+    if (!accessToken) throw new Error("The connected Google Drive account did not provide an access token.");
+    return accessToken;
+  } catch (error) {
+    if (error?.status === 404) throw new Error("Connect your Google Drive account before browsing or importing files.");
+    throw error;
+  }
+}
+
+export const getDriveConnectionStatus = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    if (!GOOGLE_DRIVE_CONNECTOR_ID) return { configured: false, connected: false };
+    try {
+      await context.getBase44().asServiceRole.connectors.getCurrentAppUserConnection(GOOGLE_DRIVE_CONNECTOR_ID);
+      return { configured: true, connected: true };
+    } catch (error) {
+      if (error?.status === 404) return { configured: true, connected: false };
+      throw error;
+    }
+  });
 
 export const listDriveFiles = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .validator(z.object({ query: z.string().max(200).optional(), parentId: z.string().max(200).optional(), pageToken: z.string().max(2000).optional() }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    const { accessToken } = await base44.asServiceRole.connectors.getConnection("googledrive");
+    const accessToken = await getDriveAccessToken(base44);
     const params = new URLSearchParams({
       pageSize: "100",
       orderBy: "folder,modifiedTime desc",
@@ -1584,22 +1690,8 @@ export const importDriveFiles = createServerFn({ method: "POST" })
       return `Drive request failed (${status})`;
     };
 
-    // Auth stage — shared Drive connector (builder's account).
-    let accessToken;
-    try {
-      const conn = await base44.asServiceRole.connectors.getConnection("googledrive");
-      accessToken = conn?.accessToken;
-    } catch (e) {
-      pushLog({ stage: "auth", ok: false, reason: String(e?.message || e).slice(0, 120) });
-    }
-    if (!accessToken) {
-      pushLog({ stage: "auth", ok: false });
-      return {
-        imported: [],
-        failed: data.items.map((i) => ({ name: i.name, fileId: i.fileId, reason: "Google Drive authentication expired" })),
-        duplicate: [], skipped: [], limitMB: Math.round(DRIVE_MAX_BYTES / 1048576), log,
-      };
-    }
+    // Auth stage — resolve the current signed-in user's Drive connection.
+    const accessToken = await getDriveAccessToken(base44);
     pushLog({ stage: "auth", ok: true });
     const auth = { Authorization: `Bearer ${accessToken}` };
 

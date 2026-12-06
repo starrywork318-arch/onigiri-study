@@ -26,6 +26,12 @@ base44 deploy         # or publish from the Base44 builder
 
 There is no `index.html`: the HTML document is rendered on the server from `src/routes/__root.jsx`. The build runs through the [Cloudflare Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/), so dev and build both execute server code in `workerd`.
 
+## Per-user Google Drive imports
+
+Drive imports use a Base44 **app-user** connector, so each signed-in user grants access to their own Google Drive. App connectors require a Base44 Builder+ workspace subscription. A workspace admin must register a Google Drive app-user connector in Base44 Workspace Settings → Connectors; configure it with the minimum scopes used by the app: `https://www.googleapis.com/auth/drive.readonly` and `email`. In the Google Cloud project that owns the OAuth client, enable the Google Drive API, configure the OAuth consent screen, and add the callback/redirect URI shown by Base44's connector setup to that OAuth client's authorized redirect URIs.
+
+Set `VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID` to the registered connector's ID in the app's build environment (the ID is public configuration, not a credential). The app shows Drive as unavailable until the ID is set. Keep the OAuth client secret in Base44's connector settings; never put it or any user token in an app environment variable. Users connect or disconnect their own account from **Review materials**.
+
 ## How the pieces fit
 
 - **Pages** are files in `src/routes/`. A route's `loader` runs on the server for a document request and in the browser for a client navigation; `Route.useLoaderData()` gives the component the resolved data.
