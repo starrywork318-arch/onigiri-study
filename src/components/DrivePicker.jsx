@@ -52,10 +52,10 @@ export default function DrivePicker({ open, onClose, onImport }) {
       setNext(res.nextPageToken);
     } catch (e) {
       const msg = String(e?.message || e);
-      setError(/not connected/i.test(msg)
-        ? "Connect your Google Drive account before browsing."
-        : /403/.test(msg)
-          ? "Google denied access to this folder. Check the connector's Drive permissions."
+      setError(/Google Drive \d{3}/i.test(msg)
+        ? msg
+        : /not connected/i.test(msg)
+          ? "Connect your Google Drive account before browsing."
           : /401/.test(msg)
             ? "Google rejected the Drive request. Check the connection and try again."
             : "Couldn't list this folder. Try again.");

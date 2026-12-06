@@ -7,6 +7,7 @@ import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
 import { readGoogleDriveConnectorConfig } from "@/lib/google-drive-config.server";
+import { buildGoogleDriveListParams, formatGoogleDriveError } from "@/lib/google-drive-api";
 import {
   buildPaperCountRows,
   deriveTopicFrequencyUpdates,
@@ -1619,28 +1620,21 @@ export const listDriveFiles = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const accessToken = await getDriveAccessToken(base44);
-    const params = new URLSearchParams({
-      pageSize: "100",
-      orderBy: "folder,modifiedTime desc",
-      fields: "nextPageToken,files(id,name,mimeType,size,modifiedTime)",
-    });
-    const esc = (s) => String(s).replace(/'/g, "\\'");
-    if (data?.query) {
-      // Global search across the whole Drive (ignores the current folder) — a
-      // matching folder can still be opened to browse its contents.
-      params.set("q", `trashed=false and name contains '${esc(data.query)}'`);
-    } else {
-      // Browse the children of a folder (My Drive root by default). Folders are
-      // returned too (mimeType application/vnd.google-apps.folder) so the picker
-      // can render them as navigable rows separate from importable documents.
-      const parent = data?.parentId || "root";
-      params.set("q", `trashed=false and '${esc(parent)}' in parents`);
-    }
-    if (data?.pageToken) params.set("pageToken", data.pageToken);
+    // Include shared-drive items as well as My Drive so accessible shared
+    // folders can be searched and navigated.
+    const params = buildGoogleDriveListParams(data);
     const res = await fetch(`https://www.googleapis.com/drive/v3/files?${params.toString()}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    if (!res.ok) throw new Error(`Google Drive ${res.status}`);
+    if (!res.ok) {
+      let body = null;
+      try {
+        body = await res.json();
+      } catch {
+        // Keep the HTTP status useful when Google returns a non-JSON error body.
+      }
+      throw new Error(formatGoogleDriveError(res.status, body));
+    }
     const json = await res.json();
     return {
       files: (json.files || []).map((f) => ({
