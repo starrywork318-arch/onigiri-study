@@ -357,17 +357,19 @@ export default function MaterialsPanel({ examId, onChanged, subtopicCount = 0 })
   };
 
   const requestDrive = (intent) => {
-    if (!drive.configured || !drive.statusReady || drive.error || drive.checking || drive.busy) return;
+    if (!drive.configReady || !drive.configured || !drive.statusReady || drive.error || drive.checking || drive.busy) return;
     if (drive.connected) setDrivePicker(intent);
     else drive.connect(() => setDrivePicker(intent));
   };
-  const driveDisabledReason = !drive.configured
-    ? "Google Drive is not configured"
+  const driveDisabledReason = !drive.isAuthenticated
+    ? "Sign in to check Google Drive configuration"
     : drive.error
       ? "Retry the Google Drive connection check"
-      : !drive.statusReady || drive.checking
+      : !drive.configReady || !drive.statusReady || drive.checking
         ? "Checking Google Drive connection…"
-        : "";
+        : !drive.configured
+          ? "Google Drive is not configured"
+          : "";
 
   const reparse = async (material) => {
     if (material.is_source) {
