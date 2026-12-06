@@ -16,7 +16,7 @@ import SisyphusProgress from "@/components/today/SisyphusProgress";
 import AlternatePickerDialog from "@/components/today/AlternatePickerDialog";
 import { alternateCandidates } from "@/lib/today-alternates";
 
-export const Route = createFileRoute("/_authed/")({
+export const Route = createFileRoute("/_authed/today")({
   ssr: false,
   head: () => ({ meta: [{ title: "Today" }] }),
   component: TodayPage,

@@ -9,7 +9,7 @@ import { useTextOverride } from "@/lib/TextOverrideContext";
 
 function Mark() {
   return (
-    <Link to="/" className="flex items-center gap-2.5">
+    <Link to="/today" className="flex items-center gap-2.5">
       <span className="grid h-9 w-9 place-items-center rounded-[11px] bg-[#2E4739]">
         <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
           <path d="M12 4.5 20 19H4z" fill="#FBF7F0" />
@@ -25,7 +25,7 @@ function Mark() {
 }
 
 const NAV = [
-  { to: "/", key: "today", icon: CalendarDays },
+  { to: "/today", key: "today", icon: CalendarDays },
   { to: "/season", key: "season", icon: CalendarRange },
   { to: "/exams", key: "exams", icon: ListChecks },
   { to: "/progress", key: "progress", icon: LineChart },
@@ -63,7 +63,7 @@ export default function Layout({ children }) {
               <Link
                 key={item.to}
                 to={item.to}
-                activeOptions={{ exact: item.to === "/" }}
+                activeOptions={{ exact: item.to === "/today" }}
                 className={`${tabBase} ${tabIdle}`}
                 activeProps={{ className: `${tabBase} ${tabActive}` }}
               >
@@ -130,7 +130,7 @@ export default function Layout({ children }) {
             <Link
               key={item.to}
               to={item.to}
-              activeOptions={{ exact: item.to === "/" }}
+              activeOptions={{ exact: item.to === "/today" }}
               className={`${tabBase} ${tabIdle} whitespace-nowrap`}
               activeProps={{ className: `${tabBase} ${tabActive} whitespace-nowrap` }}
             >
