@@ -13,8 +13,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Base44 App" },
-      { name: "description", content: "A full-stack Base44 app built with TanStack Start." },
+      { title: "Onigiri Study" },
+      { name: "description", content: "A thoughtful study planner for organizing exams, topics, and past-paper practice." },
     ],
     // No icon link: the platform adds the app's logo when serving.
     links: [
