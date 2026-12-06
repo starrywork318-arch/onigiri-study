@@ -5,6 +5,7 @@ export default function GoogleDriveConnectionPanel({
 }) {
   const {
     configured,
+    configReady,
     connected,
     checking,
     busy,
@@ -24,14 +25,24 @@ export default function GoogleDriveConnectionPanel({
         <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-[#2E4739]" />
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-semibold text-[#1E2A24]">Your Google Drive</p>
-          {!configured ? (
-            <p className="mt-1 text-[10.5px] leading-relaxed text-[#8A867C]">
-              Not configured yet. A workspace admin must register a Google Drive app-user connector and set its ID as
-              <code className="mx-1 rounded bg-[#F7F1E6] px-1">VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID</code>
-              before Drive imports are available.
+          {isLoadingAuth ? (
+            <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[#8A867C]">
+              <Loader2 className="h-3 w-3 animate-spin" /> Checking sign-in…
             </p>
           ) : !isAuthenticated ? (
-            <p className="mt-1 text-[10.5px] text-[#8A867C]">Sign in to connect your own Google account.</p>
+            <p className="mt-1 text-[10.5px] text-[#8A867C]">Sign in to check the Google Drive setup and connect your account.</p>
+          ) : !configReady && error ? (
+            <p className="mt-1 text-[10.5px] text-rose-700">{error}</p>
+          ) : !configReady ? (
+            <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[#8A867C]">
+              <Loader2 className="h-3 w-3 animate-spin" /> Checking Google Drive setup…
+            </p>
+          ) : !configured ? (
+            <p className="mt-1 text-[10.5px] leading-relaxed text-[#8A867C]">
+              Not configured yet. A workspace admin must register a Google Drive app-user connector and add its ID as the
+              <code className="mx-1 rounded bg-[#F7F1E6] px-1">VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID</code>
+              Application Secret before Drive imports are available.
+            </p>
           ) : checking || isLoadingAuth ? (
             <p className="mt-1 flex items-center gap-1.5 text-[10.5px] text-[#8A867C]">
               <Loader2 className="h-3 w-3 animate-spin" /> Checking connection…
@@ -48,7 +59,11 @@ export default function GoogleDriveConnectionPanel({
             <p className="mt-1 text-[10.5px] text-[#8A867C]">Connect your Google account to browse and import your files.</p>
           )}
         </div>
-        {configured && isAuthenticated && (
+        {isAuthenticated && !configReady && error ? (
+          <button type="button" onClick={refresh} disabled={checking} className="shrink-0 rounded-full border border-[#E2D8C7] px-2.5 py-1.5 text-[10px] font-medium text-[#2E4739] disabled:opacity-50">
+            Retry
+          </button>
+        ) : configured && isAuthenticated && (
           error ? (
             <button type="button" onClick={refresh} disabled={checking} className="shrink-0 rounded-full border border-[#E2D8C7] px-2.5 py-1.5 text-[10px] font-medium text-[#2E4739] disabled:opacity-50">
               Retry
@@ -65,7 +80,7 @@ export default function GoogleDriveConnectionPanel({
             </button>
           )
         )}
-        {configured && !isAuthenticated && !isLoadingAuth && (
+        {!isAuthenticated && !isLoadingAuth && (
           <button type="button" onClick={navigateToLogin} className="shrink-0 rounded-full bg-[#2E4739] px-2.5 py-1.5 text-[10px] font-medium text-white">
             Sign in
           </button>

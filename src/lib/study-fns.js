@@ -6,6 +6,7 @@ import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, da
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
+import { readGoogleDriveConnectorConfig } from "@/lib/google-drive-config.server";
 import {
   buildPaperCountRows,
   deriveTopicFrequencyUpdates,
@@ -13,7 +14,6 @@ import {
   prepareUnmatchedQuestions,
 } from "@/lib/past-paper-matches";
 import { buildHeadingMergePlan, createManualTopicMatch } from "@/lib/topic-categorization";
-import { GOOGLE_DRIVE_CONNECTOR_ID } from "@/lib/google-drive-config";
 
 const TOPIC_SCHEMA = {
   type: "object",
@@ -1575,10 +1575,11 @@ export const getOverloadState = createServerFn({ method: "POST" })
 // The connector ID is public configuration; OAuth tokens remain server-side.
 const DRIVE_MAX_BYTES = 100 * 1024 * 1024;
 const driveConnectorId = () => {
-  if (!GOOGLE_DRIVE_CONNECTOR_ID) {
-    throw new Error("Google Drive is not configured. Set VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID to the registered app-user connector ID.");
+  const config = readGoogleDriveConnectorConfig();
+  if (!config.configured) {
+    throw new Error("Google Drive is not configured. Set VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID in Base44 Application Secrets.");
   }
-  return GOOGLE_DRIVE_CONNECTOR_ID;
+  return config.connectorId;
 };
 
 async function getDriveAccessToken(base44) {
@@ -1592,13 +1593,19 @@ async function getDriveAccessToken(base44) {
   }
 }
 
+export const getGoogleDriveConnectorConfig = createServerFn({ method: "GET" })
+  .middleware([requireUser])
+  .validator(z.object({}))
+  .handler(() => readGoogleDriveConnectorConfig());
+
 export const getDriveConnectionStatus = createServerFn({ method: "GET" })
   .middleware([requireUser])
   .validator(z.object({}))
   .handler(async ({ context }) => {
-    if (!GOOGLE_DRIVE_CONNECTOR_ID) return { configured: false, connected: false };
+    const config = readGoogleDriveConnectorConfig();
+    if (!config.configured) return { configured: false, connected: false };
     try {
-      await context.getBase44().asServiceRole.connectors.getCurrentAppUserConnection(GOOGLE_DRIVE_CONNECTOR_ID);
+      await context.getBase44().asServiceRole.connectors.getCurrentAppUserConnection(config.connectorId);
       return { configured: true, connected: true };
     } catch (error) {
       if (error?.status === 404) return { configured: true, connected: false };

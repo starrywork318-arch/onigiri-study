@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useAuth } from "@/lib/AuthContext";
-import { getDriveConnectionStatus } from "@/lib/study-fns";
-import { GOOGLE_DRIVE_CONNECTOR_ID } from "@/lib/google-drive-config";
+import { getDriveConnectionStatus, getGoogleDriveConnectorConfig } from "@/lib/study-fns";
 
 export default function useGoogleDriveConnection(open) {
   const { isAuthenticated, isLoadingAuth, navigateToLogin } = useAuth();
+  const [connectorConfig, setConnectorConfig] = useState(null);
   const [connected, setConnected] = useState(false);
   const [statusReady, setStatusReady] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -15,10 +15,17 @@ export default function useGoogleDriveConnection(open) {
   const popupTimer = useRef(null);
 
   const refresh = useCallback(async () => {
-    if (!GOOGLE_DRIVE_CONNECTOR_ID || !isAuthenticated) return null;
+    if (!isAuthenticated) return null;
     setChecking(true);
     setError("");
     try {
+      const config = await getGoogleDriveConnectorConfig({ data: {} });
+      setConnectorConfig(config);
+      if (!config.configured) {
+        setConnected(false);
+        setStatusReady(true);
+        return false;
+      }
       const status = await getDriveConnectionStatus({ data: {} });
       setConnected(status.connected);
       setStatusReady(true);
@@ -33,7 +40,8 @@ export default function useGoogleDriveConnection(open) {
 
   useEffect(() => {
     if (!open || isLoadingAuth) return;
-    if (!GOOGLE_DRIVE_CONNECTOR_ID || !isAuthenticated) {
+    if (!isAuthenticated) {
+      setConnectorConfig(null);
       setConnected(false);
       setStatusReady(false);
       return;
@@ -47,8 +55,8 @@ export default function useGoogleDriveConnection(open) {
   }, []);
 
   const connect = useCallback((onConnected) => {
-    if (!GOOGLE_DRIVE_CONNECTOR_ID) {
-      setError("Google Drive is not configured. Register an app-user connector and set its ID before connecting.");
+    if (!connectorConfig?.configured) {
+      setError("Google Drive is not configured. Set VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID in Base44 Application Secrets.");
       return;
     }
     if (!isAuthenticated) {
@@ -65,7 +73,7 @@ export default function useGoogleDriveConnection(open) {
     setBusy(true);
     setConnecting(true);
     setError("");
-    base44.connectors.connectAppUser(GOOGLE_DRIVE_CONNECTOR_ID)
+    base44.connectors.connectAppUser(connectorConfig.connectorId)
       .then((url) => {
         popup.location.href = url;
         if (popupTimer.current) clearInterval(popupTimer.current);
@@ -86,23 +94,28 @@ export default function useGoogleDriveConnection(open) {
         setBusy(false);
         setConnecting(false);
       });
-  }, [isAuthenticated, navigateToLogin, refresh]);
+  }, [connectorConfig, isAuthenticated, navigateToLogin, refresh]);
 
   const disconnect = useCallback(async () => {
+    if (!connectorConfig?.configured) {
+      setError("Google Drive is not configured. Set VITE_BASE44_GOOGLE_DRIVE_CONNECTOR_ID in Base44 Application Secrets.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await base44.connectors.disconnectAppUser(GOOGLE_DRIVE_CONNECTOR_ID);
+      await base44.connectors.disconnectAppUser(connectorConfig.connectorId);
       setConnected(false);
     } catch (e) {
       setError(e?.message || "Could not disconnect Google Drive.");
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [connectorConfig]);
 
   return {
-    configured: Boolean(GOOGLE_DRIVE_CONNECTOR_ID),
+    configured: Boolean(connectorConfig?.configured),
+    configReady: connectorConfig !== null,
     connected,
     statusReady,
     checking,
