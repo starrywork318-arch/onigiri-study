@@ -201,11 +201,11 @@ export function useTodayPlan() {
     [upcoming]
   );
 
-  const applyPreview = useCallback(async () => {
+  const applyPreview = useCallback(async (manualAssignments = []) => {
     if (!preview?.changeId) return;
     setBusy(true);
     try {
-      await applyRebalance({ data: { changeId: preview.changeId } });
+      await applyRebalance({ data: { changeId: preview.changeId, manualAssignments } });
       await invalidateItems();
       setPreviewOpen(false);
       toast("Plan rebalanced.", {

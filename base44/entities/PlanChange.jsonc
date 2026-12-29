@@ -17,6 +17,13 @@
       "type": "number",
       "description": "How many items changed day"
     },
+    "unplaced_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Scheduled item IDs left unplaced by this rebalance preview"
+    },
     "before": {
       "type": "array",
       "items": {

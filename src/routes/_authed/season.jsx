@@ -226,11 +226,11 @@ function SeasonPage() {
     }
   };
 
-  const applyPreview = async () => {
+  const applyPreview = async (manualAssignments = []) => {
     if (!preview?.changeId) return;
     setBusy(true);
     try {
-      await applyRebalance({ data: { changeId: preview.changeId } });
+      await applyRebalance({ data: { changeId: preview.changeId, manualAssignments } });
       await invalidateItems();
       await reloadChanges();
       setPreviewOpen(false);
