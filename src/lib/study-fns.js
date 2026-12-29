@@ -5,6 +5,7 @@ import { asList } from "@/lib/list";
 import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, daysSince, recencyTier, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { fetchRebalanceData } from "@/lib/rebalance-data";
+import { buildRebalanceHistory } from "@/lib/rebalance-history";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
 import { readGoogleDriveConnectorConfig } from "@/lib/google-drive-config.server";
@@ -1473,13 +1474,13 @@ export const rebalancePreview = createServerFn({ method: "POST" })
         list.forEach((x) => m.set(x.date, (m.get(x.date) || 0) + MINUTES[x.kind]));
         return days14.map((d) => ({ date: d, minutes: m.get(d) || 0 }));
       };
+      const history = buildRebalanceHistory(before, after);
       stage = "saving the preview";
       const change = await base44.entities.PlanChange.create({
         trigger: data.trigger || "manual",
         exam_ids: data.examIds,
         items_moved: moved.length,
-        before,
-        after,
+        ...history,
         status: "applied",
       });
       stage = "building the preview response";
