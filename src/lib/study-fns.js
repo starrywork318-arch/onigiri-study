@@ -6,6 +6,7 @@ import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, da
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
 import { fetchRebalanceData } from "@/lib/rebalance-data";
 import { buildRebalanceHistory } from "@/lib/rebalance-history";
+import { assertPlanChangeFits, buildRebalanceUndoUpdates, prepareManualRebalance } from "@/lib/manual-rebalance";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
 import { readGoogleDriveConnectorConfig } from "@/lib/google-drive-config.server";
@@ -1456,7 +1457,7 @@ export const rebalancePreview = createServerFn({ method: "POST" })
       stage = "loading exams, topics, and scheduled items";
       const { exams, items } = await fetchRebalanceData(base44.entities, data.examIds);
       stage = "calculating placements";
-      const { placement, unplaced } = computeRebalance(items, exams, settings, today);
+      const { placement, unplaced, dayLoad } = computeRebalance(items, exams, settings, today);
       const before = items
         .filter((it) => it.status !== "done")
         .map((it) => ({ item_id: it.id, date: it.date, kind: it.kind, title: it.topic?.title || "" }));
@@ -1475,22 +1476,44 @@ export const rebalancePreview = createServerFn({ method: "POST" })
         return days14.map((d) => ({ date: d, minutes: m.get(d) || 0 }));
       };
       const history = buildRebalanceHistory(before, after);
-      stage = "saving the preview";
-      const change = await base44.entities.PlanChange.create({
+      const unplacedIds = unplaced.map((item) => item.id);
+      const record = {
         trigger: data.trigger || "manual",
         exam_ids: data.examIds,
         items_moved: moved.length,
         ...history,
+        unplaced_ids: unplacedIds,
         status: "applied",
-      });
+      };
+      assertPlanChangeFits(record);
+      stage = "saving the preview";
+      const change = await base44.entities.PlanChange.create(record);
       stage = "building the preview response";
+      const unplacedExamIds = [...new Set(unplaced.map((item) => item.exam_id))];
+      const eligibleDatesByExam = Object.fromEntries(
+        unplacedExamIds.map((examId) => {
+          const exam = exams.find((entry) => entry.id === examId);
+          return [examId, { examDate: exam?.exam_date || "", dates: exam ? availableDays(exam, settings, today) : [] }];
+        }),
+      );
       return {
         changeId: change.id,
+        today,
         items_moved: moved.length,
         movedFar,
         beforeLoad: load(before),
         afterLoad: load(after),
         unplaced: unplaced.length,
+        unplaced_items: unplaced.map((item) => ({
+          id: item.id,
+          exam_id: item.exam_id,
+          exam_name: item.exam?.name || "Unnamed exam",
+          exam_date: item.exam?.exam_date || "",
+          title: item.topic?.title || "Untitled study session",
+          kind: item.kind,
+        })),
+        eligible_dates_by_exam: eligibleDatesByExam,
+        baseline_loads: Object.fromEntries(dayLoad),
         overload: computeOverload(exams, items, settings, today),
       };
     } catch (error) {
@@ -1501,13 +1524,44 @@ export const rebalancePreview = createServerFn({ method: "POST" })
 
 export const applyRebalance = createServerFn({ method: "POST" })
   .middleware([requireUser])
-  .validator(z.object({ changeId: z.string().min(1) }))
+  .validator(z.object({
+    changeId: z.string().min(1),
+    manualAssignments: z.array(z.object({
+      itemId: z.string().min(1),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    })).max(1000).optional(),
+  }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const change = await base44.entities.PlanChange.get(data.changeId);
-    const after = Array.isArray(change.after) ? change.after : [];
-    if (after.length) await base44.entities.ScheduledItem.bulkUpdate(after.map((a) => ({ id: a.item_id, date: a.date })));
-    return { applied: after.length };
+    const assignments = data.manualAssignments || [];
+    if (!assignments.length) {
+      const after = Array.isArray(change.after) ? change.after : [];
+      if (after.length) await base44.entities.ScheduledItem.bulkUpdate(after.map((a) => ({ id: a.item_id, date: a.date })));
+      return { applied: after.length, manually_assigned: 0 };
+    }
+    const itemIds = assignments.map((assignment) => assignment.itemId);
+    const [settings, exams, items] = await Promise.all([
+      getSettingsRecord(base44),
+      base44.entities.Exam.filter({ id: { $in: change.exam_ids || [] } }),
+      base44.entities.ScheduledItem.filter({ id: { $in: itemIds } }),
+    ]);
+    const eligibleDatesByExam = Object.fromEntries(
+      asList(exams).map((exam) => [exam.id, { dates: availableDays(exam, settings, todayISO()) }]),
+    );
+    const prepared = prepareManualRebalance({
+      change,
+      items: asList(items),
+      assignments,
+      eligibleDatesByExam,
+    });
+    await base44.entities.PlanChange.update(change.id, {
+      before: prepared.record.before,
+      after: prepared.record.after,
+      items_moved: prepared.record.items_moved,
+    });
+    if (prepared.updates.length) await base44.entities.ScheduledItem.bulkUpdate(prepared.updates);
+    return { applied: prepared.updates.length, manually_assigned: prepared.manualCount };
   });
 
 export const undoRebalance = createServerFn({ method: "POST" })
@@ -1517,7 +1571,8 @@ export const undoRebalance = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     const change = await base44.entities.PlanChange.get(data.changeId);
     const before = Array.isArray(change.before) ? change.before : [];
-    if (before.length) await base44.entities.ScheduledItem.bulkUpdate(before.map((b) => ({ id: b.item_id, date: b.date })));
+    const updates = buildRebalanceUndoUpdates(before);
+    if (updates.length) await base44.entities.ScheduledItem.bulkUpdate(updates);
     await base44.entities.PlanChange.update(data.changeId, { status: "undone" });
     return { undone: before.length };
   });
