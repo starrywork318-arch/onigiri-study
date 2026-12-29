@@ -1,23 +1,3 @@
-const MAX_PLAN_CHANGE_BYTES = 90 * 1024;
-
-export function measurePlanChangeBytes(change) {
-  return new TextEncoder().encode(JSON.stringify(change)).length;
-}
-
-export function assertPlanChangeFits(change) {
-  if (measurePlanChangeBytes(change) > MAX_PLAN_CHANGE_BYTES) {
-    throw new Error("This rebalance exceeds the PlanChange record size limit. Apply fewer sessions at a time.");
-  }
-}
-
-export function buildRebalanceUndoUpdates(before) {
-  return (before || []).map((item) => ({
-    id: item.item_id,
-    date: item.date,
-    ...(typeof item.manual === "boolean" ? { manual: item.manual } : {}),
-  }));
-}
-
 export function buildManualAssignmentImpacts({ assignments, items, eligibleDatesByExam, baselineLoads, minutesByKind }) {
   const itemById = new Map(items.map((item) => [item.id, item]));
   const assignedLoads = new Map();
@@ -40,31 +20,27 @@ export function buildManualAssignmentImpacts({ assignments, items, eligibleDates
   return impacts;
 }
 
-export function prepareManualRebalance({ change, items, assignments, eligibleDatesByExam }) {
-  if (!Array.isArray(assignments) || !assignments.length) {
-    return {
-      record: change,
-      updates: (change.after || []).map(({ item_id, date }) => ({ id: item_id, date })),
-      manualCount: 0,
-    };
-  }
-
-  const unplacedIds = new Set(Array.isArray(change.unplaced_ids) ? change.unplaced_ids : []);
+export function prepareManualRebalance({ change, items, assignments, eligibleDatesByExam, unplacedIds, existingHistory }) {
   const itemById = new Map(items.map((item) => [item.id, item]));
+  const historyByItemId = new Map(existingHistory.map((entry) => [entry.item_id, entry]));
   const seen = new Set();
-  const before = [...(change.before || [])];
-  const after = [...(change.after || [])];
-  const beforeIds = new Set(before.map((item) => item.item_id));
-  const afterIds = new Set(after.map((item) => item.item_id));
-  const afterById = new Map(after.map((item) => [item.item_id, item]));
-  const manualUpdates = [];
-  let manuallyMoved = 0;
+  const newHistory = [];
+  const updatesById = new Map(
+    existingHistory.map((entry) => [
+      entry.item_id,
+      {
+        id: entry.item_id,
+        date: entry.after_date,
+        manual: Boolean(entry.after_manual),
+      },
+    ]),
+  );
 
   for (const assignment of assignments) {
     const { itemId, date } = assignment;
     if (seen.has(itemId)) throw new Error("A session can only be assigned one date.");
     seen.add(itemId);
-    if (!unplacedIds.has(itemId)) throw new Error("A selected session is not part of this rebalance preview.");
+    if (!unplacedIds.has(itemId)) throw new Error("A selected session is not part of the current unplaced set.");
     const item = itemById.get(itemId);
     if (!item) throw new Error("A selected session is unavailable. Refresh the preview and try again.");
     if (!change.exam_ids?.includes(item.exam_id)) throw new Error("A selected session is outside this rebalance.");
@@ -72,32 +48,48 @@ export function prepareManualRebalance({ change, items, assignments, eligibleDat
     if (!eligibleDatesByExam[item.exam_id]?.dates?.some((day) => day.date === date)) {
       throw new Error("Choose an available study date before the exam.");
     }
-    if (beforeIds.has(itemId) || afterIds.has(itemId)) {
-      const existing = afterById.get(itemId);
-      if (existing?.date === date && existing.manual === true) continue;
-      throw new Error("A selected session is already included in the rebalance history.");
-    }
 
-    before.push({ item_id: itemId, date: item.date, manual: Boolean(item.manual) });
-    after.push({ item_id: itemId, date, manual: true });
-    beforeIds.add(itemId);
-    afterIds.add(itemId);
-    afterById.set(itemId, { item_id: itemId, date, manual: true });
-    manualUpdates.push({ id: itemId, date, manual: true });
-    if (String(item.date).slice(0, 10) !== date) manuallyMoved += 1;
+    const existing = historyByItemId.get(itemId);
+    if (existing) {
+      if (existing.after_date !== date || existing.after_manual !== true) {
+        throw new Error("A selected session is already included in the rebalance history.");
+      }
+    } else {
+      const snapshot = {
+        item_id: itemId,
+        before_date: item.date,
+        after_date: date,
+        before_manual: Boolean(item.manual),
+        after_manual: true,
+      };
+      newHistory.push(snapshot);
+      historyByItemId.set(itemId, snapshot);
+    }
+    updatesById.set(itemId, { id: itemId, date, manual: true });
   }
 
-  const record = {
-    ...change,
-    before,
-    after,
-    items_moved: (Number(change.items_moved) || 0) + manuallyMoved,
+  const itemsMoved = existingHistory.filter((entry) => entry.before_date !== entry.after_date).length +
+    newHistory.filter((entry) => entry.before_date !== entry.after_date).length;
+  return {
+    newHistory,
+    updates: [...updatesById.values()],
+    manualCount: assignments.length,
+    itemsMoved,
   };
-  assertPlanChangeFits(record);
+}
 
-  const updates = new Map(
-    (change.after || []).map(({ item_id, date }) => [item_id, { id: item_id, date }]),
-  );
-  for (const update of manualUpdates) updates.set(update.id, update);
-  return { record, updates: [...updates.values()], manualCount: assignments.length };
+export function buildRebalanceApplyUpdates(historyItems) {
+  return (historyItems || []).map((item) => ({
+    id: item.item_id,
+    date: item.after_date,
+    manual: Boolean(item.after_manual),
+  }));
+}
+
+export function buildRebalanceUndoUpdates(historyItems) {
+  return (historyItems || []).map((item) => ({
+    id: item.item_id,
+    date: item.before_date,
+    manual: Boolean(item.before_manual),
+  }));
 }

@@ -1,0 +1,47 @@
+{
+  "name": "PlanChangeSnapshot",
+  "type": "object",
+  "properties": {
+    "change_id": {
+      "type": "string",
+      "description": "PlanChange record these compact item snapshots belong to"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item_id": { "type": "string" },
+          "before_date": { "type": "string", "format": "date" },
+          "after_date": { "type": "string", "format": "date" },
+          "before_manual": { "type": "boolean" },
+          "after_manual": { "type": "boolean" }
+        },
+        "required": ["item_id", "before_date", "after_date", "before_manual", "after_manual"]
+      },
+      "description": "Compact item date and manual-flag snapshots used to apply or undo a rebalance"
+    }
+  },
+  "required": ["change_id", "items"],
+  "rls": {
+    "read": {
+      "$or": [
+        { "created_by_id": "{{user.id}}" },
+        { "user_condition": { "role": "admin" } }
+      ]
+    },
+    "create": { "created_by_id": "{{user.id}}" },
+    "update": {
+      "$or": [
+        { "created_by_id": "{{user.id}}" },
+        { "user_condition": { "role": "admin" } }
+      ]
+    },
+    "delete": {
+      "$or": [
+        { "created_by_id": "{{user.id}}" },
+        { "user_condition": { "role": "admin" } }
+      ]
+    }
+  }
+}
