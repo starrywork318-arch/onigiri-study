@@ -4,6 +4,7 @@ import { daysUntil } from "@/lib/scheduler";
 import { buildCalendarFromItems } from "@/lib/season-calendar";
 import { useAppToday } from "@/lib/app-today";
 import { missedItems } from "@/lib/missed";
+import { getRebalancePreviewErrorMessage } from "@/lib/rebalance-errors";
 import {
   applyRebalance,
   cancelRebalance,
@@ -191,8 +192,8 @@ export function useTodayPlan() {
         const p = await rebalancePreview({ data: { examIds: upcoming.map((e) => e.id), trigger: trigger || "manual" } });
         setPreview(p);
         setPreviewOpen(true);
-      } catch {
-        toast.error("Could not build a rebalance preview.");
+      } catch (error) {
+        toast.error(getRebalancePreviewErrorMessage(error));
       } finally {
         setBusy(false);
       }

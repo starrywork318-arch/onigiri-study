@@ -13,6 +13,7 @@ import {
 import { todayISO } from "@/lib/scheduler";
 import { buildCalendarFromItems, weeksFromToday } from "@/lib/season-calendar";
 import { computeOverload } from "@/lib/rebalance";
+import { getRebalancePreviewErrorMessage } from "@/lib/rebalance-errors";
 import {
   applyRebalance,
   cancelRebalance,
@@ -218,8 +219,8 @@ function SeasonPage() {
       const p = await rebalancePreview({ data: { examIds: allIds, trigger: trigger || "manual" } });
       setPreview(p);
       setPreviewOpen(true);
-    } catch {
-      toast.error("Could not build a rebalance preview.");
+    } catch (error) {
+      toast.error(getRebalancePreviewErrorMessage(error));
     } finally {
       setBusy(false);
     }

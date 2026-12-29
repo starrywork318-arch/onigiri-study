@@ -1449,43 +1449,53 @@ export const rebalancePreview = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
     const today = todayISO();
-    const settings = await getSettingsRecord(base44);
-    const { exams, items } = await fetchRebalanceData(base44.entities, data.examIds);
-    const { placement, unplaced } = computeRebalance(items, exams, settings, today);
-    const before = items
-      .filter((it) => it.status !== "done")
-      .map((it) => ({ item_id: it.id, date: it.date, kind: it.kind, title: it.topic?.title || "" }));
-    const after = before.map((b) => ({ ...b, date: placement.get(b.item_id) || b.date }));
-    const moved = after.filter((a, i) => a.date !== before[i].date);
-    const movedFar = moved
-      .map((m) => {
-        const b = before.find((x) => x.item_id === m.item_id);
-        return b ? { title: m.title, from: b.date, to: m.date, delta: Math.abs(daysUntil(b.date, m.date)) } : null;
-      })
-      .filter((x) => x && x.delta > 3);
-    const days14 = Array.from({ length: 14 }, (_, i) => addDays(today, i));
-    const load = (list) => {
-      const m = new Map();
-      list.forEach((x) => m.set(x.date, (m.get(x.date) || 0) + MINUTES[x.kind]));
-      return days14.map((d) => ({ date: d, minutes: m.get(d) || 0 }));
-    };
-    const change = await base44.entities.PlanChange.create({
-      trigger: data.trigger || "manual",
-      exam_ids: data.examIds,
-      items_moved: moved.length,
-      before,
-      after,
-      status: "applied",
-    });
-    return {
-      changeId: change.id,
-      items_moved: moved.length,
-      movedFar,
-      beforeLoad: load(before),
-      afterLoad: load(after),
-      unplaced: unplaced.length,
-      overload: computeOverload(exams, items, settings, today),
-    };
+    let stage = "loading plan settings";
+    try {
+      const settings = await getSettingsRecord(base44);
+      stage = "loading exams, topics, and scheduled items";
+      const { exams, items } = await fetchRebalanceData(base44.entities, data.examIds);
+      stage = "calculating placements";
+      const { placement, unplaced } = computeRebalance(items, exams, settings, today);
+      const before = items
+        .filter((it) => it.status !== "done")
+        .map((it) => ({ item_id: it.id, date: it.date, kind: it.kind, title: it.topic?.title || "" }));
+      const after = before.map((b) => ({ ...b, date: placement.get(b.item_id) || b.date }));
+      const moved = after.filter((a, i) => a.date !== before[i].date);
+      const movedFar = moved
+        .map((m) => {
+          const b = before.find((x) => x.item_id === m.item_id);
+          return b ? { title: m.title, from: b.date, to: m.date, delta: Math.abs(daysUntil(b.date, m.date)) } : null;
+        })
+        .filter((x) => x && x.delta > 3);
+      const days14 = Array.from({ length: 14 }, (_, i) => addDays(today, i));
+      const load = (list) => {
+        const m = new Map();
+        list.forEach((x) => m.set(x.date, (m.get(x.date) || 0) + MINUTES[x.kind]));
+        return days14.map((d) => ({ date: d, minutes: m.get(d) || 0 }));
+      };
+      stage = "saving the preview";
+      const change = await base44.entities.PlanChange.create({
+        trigger: data.trigger || "manual",
+        exam_ids: data.examIds,
+        items_moved: moved.length,
+        before,
+        after,
+        status: "applied",
+      });
+      stage = "building the preview response";
+      return {
+        changeId: change.id,
+        items_moved: moved.length,
+        movedFar,
+        beforeLoad: load(before),
+        afterLoad: load(after),
+        unplaced: unplaced.length,
+        overload: computeOverload(exams, items, settings, today),
+      };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Rebalance preview failed while ${stage}${detail ? `: ${detail}` : ""}`);
+    }
   });
 
 export const applyRebalance = createServerFn({ method: "POST" })
