@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth-middleware";
 import { asList } from "@/lib/list";
 import { applyRecheck, applySkimRecheck, dropLevel, buildSchedule, daysUntil, daysSince, recencyTier, todayISO } from "@/lib/scheduler";
 import { availableDays, computeRebalance, computeOverload, MINUTES } from "@/lib/rebalance";
+import { fetchRebalanceData } from "@/lib/rebalance-data";
 import { runExtractionPipeline } from "@/lib/extraction.server";
 import { extractPastPaperQuestions, maybeCreateSourceSuggestion } from "@/lib/reliable-sources";
 import { readGoogleDriveConnectorConfig } from "@/lib/google-drive-config.server";
@@ -1449,19 +1450,7 @@ export const rebalancePreview = createServerFn({ method: "POST" })
     const base44 = context.getBase44();
     const today = todayISO();
     const settings = await getSettingsRecord(base44);
-    const exams = [];
-    for (const id of data.examIds) {
-      const e = await base44.entities.Exam.get(id).catch(() => null);
-      if (e) exams.push(e);
-    }
-    const items = [];
-    for (const exam of exams) {
-      const topics = asList(await base44.entities.Topic.filter({ exam_id: exam.id }));
-      const topicById = new Map(topics.map((t) => [t.id, t]));
-      asList(await base44.entities.ScheduledItem.filter({ exam_id: exam.id })).forEach((it) =>
-        items.push({ ...it, topic: topicById.get(it.topic_id) })
-      );
-    }
+    const { exams, items } = await fetchRebalanceData(base44.entities, data.examIds);
     const { placement, unplaced } = computeRebalance(items, exams, settings, today);
     const before = items
       .filter((it) => it.status !== "done")
