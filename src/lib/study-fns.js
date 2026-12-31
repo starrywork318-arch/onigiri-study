@@ -8,6 +8,7 @@ import { fetchRebalanceData } from "@/lib/rebalance-data";
 import {
   buildRebalanceHistoryItems,
   buildRebalanceSnapshotDocuments,
+  bulkUpdateInBatches,
   fetchRebalanceSnapshotDocuments,
   fetchRebalanceSnapshotItems,
 } from "@/lib/rebalance-history";
@@ -1544,47 +1545,62 @@ export const applyRebalance = createServerFn({ method: "POST" })
   }))
   .handler(async ({ data, context }) => {
     const base44 = context.getBase44();
-    const change = await base44.entities.PlanChange.get(data.changeId);
-    const assignments = data.manualAssignments || [];
-    if (change.history_version === 2) {
-      const historyItems = await fetchRebalanceSnapshotItems(base44.entities.PlanChangeSnapshot, change.id);
+    let stage = "loading the rebalance change";
+    try {
+      const change = await base44.entities.PlanChange.get(data.changeId);
+      const assignments = data.manualAssignments || [];
+      if (change.history_version === 2) {
+        stage = "loading saved item snapshots";
+        const historyItems = await fetchRebalanceSnapshotItems(base44.entities.PlanChangeSnapshot, change.id);
+        let updates;
+        let manualCount = 0;
+        if (!assignments.length) {
+          updates = buildRebalanceApplyUpdates(historyItems);
+        } else {
+          stage = "validating manual assignments";
+          const [settings, { exams, items }] = await Promise.all([
+            getSettingsRecord(base44),
+            fetchRebalanceData(base44.entities, change.exam_ids || []),
+          ]);
+          const today = todayISO();
+          const { unplaced } = computeRebalance(items, exams, settings, today);
+          const eligibleDatesByExam = Object.fromEntries(
+            exams.map((exam) => [exam.id, { dates: availableDays(exam, settings, today) }]),
+          );
+          const prepared = prepareManualRebalance({
+            change,
+            items,
+            assignments,
+            eligibleDatesByExam,
+            unplacedIds: new Set(unplaced.map((item) => item.id)),
+            existingHistory: historyItems,
+          });
+          stage = "saving manual assignment snapshots";
+          const snapshotDocuments = buildRebalanceSnapshotDocuments(change.id, prepared.newHistory);
+          for (const document of snapshotDocuments) {
+            await base44.entities.PlanChangeSnapshot.create(document);
+          }
+          await base44.entities.PlanChange.update(change.id, { items_moved: prepared.itemsMoved });
+          updates = prepared.updates;
+          manualCount = prepared.manualCount;
+        }
+        stage = "updating scheduled items";
+        await bulkUpdateInBatches(base44.entities.ScheduledItem, updates);
+        return { applied: updates.length, manually_assigned: manualCount };
+      }
+
       if (!assignments.length) {
-        const updates = buildRebalanceApplyUpdates(historyItems);
-        if (updates.length) await base44.entities.ScheduledItem.bulkUpdate(updates);
+        stage = "applying legacy rebalance records";
+        const after = Array.isArray(change.after) ? change.after : [];
+        const updates = after.map((item) => ({ id: item.item_id, date: item.date }));
+        await bulkUpdateInBatches(base44.entities.ScheduledItem, updates);
         return { applied: updates.length, manually_assigned: 0 };
       }
-
-      const [settings, { exams, items }] = await Promise.all([
-        getSettingsRecord(base44),
-        fetchRebalanceData(base44.entities, change.exam_ids || []),
-      ]);
-      const { unplaced } = computeRebalance(items, exams, settings, todayISO());
-      const eligibleDatesByExam = Object.fromEntries(
-        exams.map((exam) => [exam.id, { dates: availableDays(exam, settings, todayISO()) }]),
-      );
-      const prepared = prepareManualRebalance({
-        change,
-        items,
-        assignments,
-        eligibleDatesByExam,
-        unplacedIds: new Set(unplaced.map((item) => item.id)),
-        existingHistory: historyItems,
-      });
-      const snapshotDocuments = buildRebalanceSnapshotDocuments(change.id, prepared.newHistory);
-      for (const document of snapshotDocuments) {
-        await base44.entities.PlanChangeSnapshot.create(document);
-      }
-      await base44.entities.PlanChange.update(change.id, { items_moved: prepared.itemsMoved });
-      if (prepared.updates.length) await base44.entities.ScheduledItem.bulkUpdate(prepared.updates);
-      return { applied: prepared.updates.length, manually_assigned: prepared.manualCount };
+      throw new Error("This older rebalance preview cannot accept manual assignments. Cancel it and build a new preview.");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`Rebalance apply failed while ${stage}${detail ? `: ${detail}` : ""}`);
     }
-
-    if (!assignments.length) {
-      const after = Array.isArray(change.after) ? change.after : [];
-      if (after.length) await base44.entities.ScheduledItem.bulkUpdate(after.map((a) => ({ id: a.item_id, date: a.date })));
-      return { applied: after.length, manually_assigned: 0 };
-    }
-    throw new Error("This older rebalance preview cannot accept manual assignments. Cancel it and build a new preview.");
   });
 
 export const undoRebalance = createServerFn({ method: "POST" })
@@ -1596,7 +1612,7 @@ export const undoRebalance = createServerFn({ method: "POST" })
     if (change.history_version === 2) {
       const historyItems = await fetchRebalanceSnapshotItems(base44.entities.PlanChangeSnapshot, change.id);
       const updates = buildRebalanceUndoUpdates(historyItems);
-      if (updates.length) await base44.entities.ScheduledItem.bulkUpdate(updates);
+      await bulkUpdateInBatches(base44.entities.ScheduledItem, updates);
       await base44.entities.PlanChange.update(data.changeId, { status: "undone" });
       return { undone: updates.length };
     }
@@ -1606,7 +1622,7 @@ export const undoRebalance = createServerFn({ method: "POST" })
       date: b.date,
       ...(typeof b.manual === "boolean" ? { manual: b.manual } : {}),
     }));
-    if (updates.length) await base44.entities.ScheduledItem.bulkUpdate(updates);
+    await bulkUpdateInBatches(base44.entities.ScheduledItem, updates);
     await base44.entities.PlanChange.update(data.changeId, { status: "undone" });
     return { undone: before.length };
   });
