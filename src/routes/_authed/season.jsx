@@ -13,7 +13,7 @@ import {
 import { todayISO } from "@/lib/scheduler";
 import { buildCalendarFromItems, weeksFromToday } from "@/lib/season-calendar";
 import { computeOverload } from "@/lib/rebalance";
-import { getRebalancePreviewErrorMessage } from "@/lib/rebalance-errors";
+import { getRebalanceActionErrorMessage, getRebalancePreviewErrorMessage } from "@/lib/rebalance-errors";
 import {
   applyRebalance,
   cancelRebalance,
@@ -244,14 +244,14 @@ function SeasonPage() {
               await invalidateItems();
               await reloadChanges();
               toast.success("Rebalance undone.");
-            } catch {
-              toast.error("Could not undo.");
+            } catch (error) {
+              toast.error(getRebalanceActionErrorMessage("undo", error));
             }
           },
         },
       });
-    } catch {
-      toast.error("Could not apply the rebalance.");
+    } catch (error) {
+      toast.error(getRebalanceActionErrorMessage("apply", error));
     } finally {
       setBusy(false);
     }

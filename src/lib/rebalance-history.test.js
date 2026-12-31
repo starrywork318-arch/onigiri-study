@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildRebalanceHistoryItems,
   buildRebalanceSnapshotDocuments,
+  bulkUpdateInBatches,
   fetchRebalanceSnapshotItems,
   measureJsonBytes,
 } from "./rebalance-history.js";
@@ -98,6 +99,19 @@ test("loads all paginated snapshot records for apply and undo", async () => {
 
   assert.equal(result.length, 501);
   assert.deepEqual(calls.map(({ skip }) => skip), [0, 500]);
+});
+
+test("bulk-updates snapshots in batches of no more than the SDK limit", async () => {
+  const calls = [];
+  const entity = {
+    async bulkUpdate(batch) {
+      calls.push(batch.length);
+    },
+  };
+  const updates = Array.from({ length: 1101 }, (_, index) => ({ id: `item-${index}`, date: "2026-12-01" }));
+
+  assert.equal(await bulkUpdateInBatches(entity, updates), 1101);
+  assert.deepEqual(calls, [500, 500, 101]);
 });
 
 test("chunks unusually large history without exceeding the configured safe record size", () => {

@@ -1,4 +1,12 @@
 const MAX_SNAPSHOT_BYTES = 70 * 1024;
+export const MAX_BULK_UPDATE_BATCH_SIZE = 500;
+
+export async function bulkUpdateInBatches(entity, updates, batchSize = MAX_BULK_UPDATE_BATCH_SIZE) {
+  for (let index = 0; index < updates.length; index += batchSize) {
+    await entity.bulkUpdate(updates.slice(index, index + batchSize));
+  }
+  return updates.length;
+}
 
 export function measureJsonBytes(value) {
   return new TextEncoder().encode(JSON.stringify(value)).length;
